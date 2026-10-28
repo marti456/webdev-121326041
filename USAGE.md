@@ -5,5 +5,7 @@ One row per agent session. In Gemini CLI, type `/stats` before you quit and copy
 | Date | Tool | Input tokens | Output tokens | Credits (if no tokens) | List-price cost |
 |---|---|---|---|---|---|
 | 2026-10-14 | Copilot | N/A | N/A | unavailable | |
+| 2026-10-14 | Copilot | N/A | N/A | unavailable | |
+| 2026-10-28 | Copilot | N/A | N/A | unavailable | |
 
-Credit statistics were not available in this session, so the cost is left blank rather than estimated.
+Credit statistics were not available in these sessions, so the cost is left blank rather than estimated.

@@ -1,32 +1,43 @@
-# <Project name>
+# Study Groups
 
 <!-- Exercise 2. Write the non-goals first. Every acceptance criterion must be checkable in under a minute.
      Keep these headings exactly as they are: the self-checks look for them by name.
      The full target is on the course site under Resources → The course project. -->
 
 ## Project option
-<!-- One line: lab booking, study groups, club events, or the own project the lecturer approved. -->
+Study groups for students to discover or organize sessions around a course and topic.
 
 ## Goals
+- Help students find open study groups by course, topic and meeting time.
+- Let signed-in students create groups, join or leave them, and manage groups they own.
+- Suggest relevant existing groups without inventing groups or treating model output as verified data.
 
 ## Non-goals
+- In-app chat or direct messaging.
+- Payments, subscriptions or paid events.
+- Calendar integrations, push notifications or automatic scheduling.
+- Creating or enrolling in groups automatically from a model suggestion.
 
 ## Constraints
+- Anyone may browse open groups; creating, joining, leaving, editing and cancelling require sign-in. Only the owner may edit or cancel a group.
+- Group capacity is an integer from 2 to 20. Membership is unique per student and capacity checks must prevent overbooking.
+- Store meeting times in UTC and display them in the user's local time zone.
+- Send Gemini only the selected course/topics and public summaries of open groups, never credentials, email addresses or member lists. Validate suggested group IDs against current database records before display.
 
 ## The model feature
 <!-- Which model, which modality, and what it does for a user.
      Name three things or the check fails: the input it receives, the output it produces,
      and what happens when the model is slow, rate-limited or wrong. -->
-- Model:
-- Input:
-- Output:
-- When it fails:
+- Model: Google Gemini `gemini-2.5-flash`, configured with `GEMINI_API_KEY`.
+- Input: The student's selected course and topics, plus IDs and public course/topic/time summaries for currently open groups.
+- Output: An ordered list of existing group IDs with a short reason each may fit the selected topics.
+- When it fails: Apply a five-second timeout. On timeout, rate limit or invalid output, discard the model response and show deterministic course/topic matches with a clear fallback notice; group discovery remains usable.
 
 ## Auth
 <!-- Local sign-in plus at least one provider. Say how an account signing in both ways stays one account. -->
-- Local:
-- Provider:
-- Linking:
+- Local: Sign in with email and password; store passwords using Argon2id hashes, never plaintext.
+- Provider: Google sign-in using OAuth/OIDC.
+- Linking: A user must already be signed in and explicitly start linking Google from account settings. Verify the OAuth state and nonce, do not merge accounts based only on matching email, and reject a Google identity already linked to another account.
 
 ## MCP tools
 <!-- At least three tools your own MCP server exposes over this project's data.
@@ -34,10 +45,12 @@
      A description shorter than 20 characters is not a description. -->
 | Tool | What it does | Who may call it |
 | --- | --- | --- |
-|  |  |  |
+| `search_study_groups` | Search open study groups by course, topic or meeting time; returns matching group IDs and public summaries. | Anyone; uses the same public search service as the UI. |
+| `get_study_group` | Return one group's course, topic, meeting time and available seats. | Signed-in students; follows the same visibility rules as the API. |
+| `list_my_study_groups` | List the groups the signed-in student owns or has joined. | The authenticated student only; uses the same service as the UI. |
 
 ## UI
-<!-- Stack, and the three or more screens. The graded checklist lives in docs/UI.md. -->
+Use React/Vite for the frontend, a Node/Express API and PostgreSQL. Screens: sign-in/sign-up, public group discovery and filters, group details, create/edit group, and My Groups with Gemini recommendations. Follow the responsive, keyboard and loading/empty/error/success-state checklist in `docs/UI.md`.
 
 ## Architecture
 <!-- Exercise 3. One request traced through every layer, naming the file for each one,
@@ -47,15 +60,37 @@
 <!-- Every criterion carries an id. A test proves it by naming that id in its title, for example
      test('AC-3 a booking that overlaps another is refused with 409', ...).
      Say who acts, what they see, and what must be true in the database. -->
-- [AC-1] <example> A member who signs up for an event with no free places sees "This event is full", and no new row appears in `registrations`.
+- [AC-1] A visitor searching by course sees only open groups matching that course, with each group's topic, meeting time and remaining seats.
+- [AC-2] A visitor with no matching groups sees an empty-state message and a clear way to change filters; no group is created by browsing.
+- [AC-3] A student signing up with a new email and password receives an account, and the stored password is an Argon2id hash rather than the submitted password.
+- [AC-4] A signed-in student can explicitly link a Google identity from account settings; an identity already linked to another account is rejected without merging accounts.
+- [AC-5] A signed-in student creating a valid group sees it in discovery, and its course, topic, meeting time, capacity and owner are stored.
+- [AC-6] The group owner can edit or cancel their group; another signed-in student attempting either action is refused and the group remains unchanged.
+- [AC-7] A student joining a group with open seats appears in its membership once; repeating the join does not create a duplicate membership.
+- [AC-8] A student attempting to join a full group sees a readable full message, and no membership row is added.
+- [AC-9] A student leaving a group is removed from its membership, and one seat becomes available to another student.
+- [AC-10] A student requesting Gemini recommendations sees only currently open groups whose IDs exist in the database, with each recommendation labelled as a suggestion.
+- [AC-11] When Gemini times out, is rate-limited or returns invalid group IDs, the student sees deterministic course/topic matches and a fallback notice; group discovery remains available.
+- [AC-12] `search_study_groups`, `get_study_group` and `list_my_study_groups` return the same data and enforce the same authorization rules as their corresponding application services.
 
-### Slice 1: sign-in and <list screen>
+### Slice 1: sign-in and group discovery
+- [AC-13] A visitor who opens discovery without signing in sees open groups loaded from `study_groups`, each with its course, topic, meeting time and remaining seats.
+- [AC-14] A visitor whose course and topic filters match no open group sees an empty-state message and a way to change filters, and browsing adds no database rows.
+- [AC-15] A visitor who registers with a valid new email and password receives a signed-in session, and the database stores an Argon2id hash rather than the submitted password.
 
 ## Traceability
 <!-- Filled in from Exercise 3 onward: each AC id, and the test that names it. -->
 | Criterion | Test |
 | --- | --- |
-| AC-1 |  |
+| AC-1 | `AC-1 public group search filters by course and returns seats and meeting time` |
+| AC-2 | `AC-2 no matching groups return an empty result without creating records` |
+| AC-3 | `AC-3 registering a student stores an Argon2id password hash` |
+| AC-13 | `AC-13 discovery works without a signed-in session` |
+| AC-14 | `AC-14 empty filters render a message and a way to change filters` |
+| AC-15 | `AC-15 registration creates a signed-in session with an Argon2id hash` |
 
 ## Spec vs result
 <!-- After the agent builds the slice: which criteria passed, which it missed or reinterpreted, and what you changed in this spec because of it. -->
+- Passed: AC-1, AC-2, AC-3 and slice criteria AC-13 to AC-15 are covered by API, database and UI-render tests.
+- Missed or reinterpreted: the slice implements local registration and session sign-in plus public discovery; Google, model recommendations, membership and group management remain outside this slice as scoped.
+- Changed: added AC-13 to AC-15 to make the previously empty slice scope directly checkable, and documented their tests in Traceability.

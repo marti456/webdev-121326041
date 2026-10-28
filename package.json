@@ -4,6 +4,27 @@
   "private": true,
   "type": "commonjs",
   "scripts": {
-    "mcp": "node mcp-server/server.js"
+    "test": "node --test",
+    "mcp": "node mcp-server/server.js",
+    "dev": "concurrently -k -n api,web \"node --watch server.js\" \"vite --host 0.0.0.0\"",
+    "start": "node server.js",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "argon2": "^0.45.1",
+    "connect-pg-simple": "^10.0.0",
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
+    "express-session": "^1.19.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.1.2",
+    "concurrently": "^10.0.6",
+    "pg-mem": "^3.0.14",
+    "supertest": "^7.3.1",
+    "vite": "^8.3.5"
   }
 }
