@@ -461,3 +461,320 @@ test('AC-12 MCP project tools use the same study-group services and authorizatio
     (error) => error instanceof AppError && error.status === 401,
   );
 });
+
+test('coverage auth validates missing Google links and existing identities', async () => {
+  await assert.rejects(
+    authService.linkGoogle(pool, '', { providerSubject: 'google-subject', email: 'student@example.edu' }),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+  await assert.rejects(
+    authService.linkGoogle(pool, 'google-owner', { providerSubject: '', email: '' }),
+    (error) => error instanceof AppError && error.status === 400,
+  );
+  const alreadyLinked = await authService.linkGoogle(pool, 'google-owner', {
+    providerSubject: 'google-subject-1',
+    email: 'google-owner@example.edu',
+  });
+  assert.deepEqual(alreadyLinked, { provider: 'google', linked: true });
+});
+
+test('coverage study-group validation rejects missing, past and invalid capacity input', async () => {
+  await assert.rejects(
+    studyGroupService.create(pool, '', {}),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+  await assert.rejects(
+    studyGroupService.create(pool, 'join-user', {}),
+    (error) => error instanceof AppError && error.status === 400,
+  );
+  await assert.rejects(
+    studyGroupService.create(pool, 'join-user', {
+      course: 'Course',
+      topic: 'Topic',
+      publicSummary: 'Summary',
+      meetingAt: '2020-01-01T00:00:00.000Z',
+      capacity: 4,
+    }),
+    (error) => error instanceof AppError && error.status === 400,
+  );
+  await assert.rejects(
+    studyGroupService.create(pool, 'join-user', {
+      course: 'Course',
+      topic: 'Topic',
+      publicSummary: 'Summary',
+      meetingAt: new Date(Date.now() + 86400000).toISOString(),
+      capacity: 21,
+    }),
+    (error) => error instanceof AppError && error.status === 400,
+  );
+  await assert.rejects(
+    studyGroupService.create(pool, 'join-user', {
+      course: 'Course',
+      topic: 'Topic',
+      publicSummary: 'Summary',
+      meetingAt: new Date(Date.now() + 86400000).toISOString(),
+      capacity: 1,
+    }),
+    (error) => error instanceof AppError && error.status === 400,
+  );
+  await assert.rejects(
+    studyGroupService.join(pool, null, 'join-open-group'),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+  await assert.rejects(
+    studyGroupService.join(pool, 'join-user', 'missing-group'),
+    (error) => error instanceof AppError && error.status === 404,
+  );
+});
+
+test('coverage leave, get and owner branches return their explicit errors', async () => {
+  await assert.rejects(
+    studyGroupService.leave(pool, null, 'join-open-group'),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+  await assert.rejects(
+    studyGroupService.leave(pool, 'missing-student', 'missing-group'),
+    (error) => error instanceof AppError && error.status === 404,
+  );
+  await assert.rejects(
+    studyGroupService.leave(pool, 'missing-student', 'join-open-group'),
+    (error) => error instanceof AppError && error.status === 404,
+  );
+  await assert.rejects(
+    studyGroupService.get(pool, '', 'group-web-platforms'),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+  await assert.rejects(
+    studyGroupService.get(pool, 'join-user', 'missing-group'),
+    (error) => error instanceof AppError && error.status === 404,
+  );
+  await assert.rejects(
+    studyGroupService.edit(pool, '', 'join-open-group', {}),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+  await assert.rejects(
+    studyGroupService.edit(pool, 'missing-owner', 'missing-group', {}),
+    (error) => error instanceof AppError && error.status === 404,
+  );
+  await assert.rejects(
+    studyGroupService.cancel(pool, '', 'join-open-group'),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+  await assert.rejects(
+    studyGroupService.cancel(pool, 'missing-owner', 'missing-group'),
+    (error) => error instanceof AppError && error.status === 404,
+  );
+  await assert.rejects(
+    studyGroupService.listMine(pool, ''),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+});
+
+test('coverage cancelled group cannot be edited', async () => {
+  await assert.rejects(
+    studyGroupService.edit(pool, 'join-user', 'closed-web-group', {
+      course: 'Web Development',
+      topic: 'Closed',
+      public_summary: 'Summary',
+      meeting_at: new Date(Date.now() + 86400000).toISOString(),
+      capacity: 4,
+    }),
+    (error) => error instanceof AppError && (error.status === 403 || error.status === 404),
+  );
+});
+
+test('coverage recommendation validation and malformed model output', async () => {
+  await assert.rejects(
+    recommendationService.recommend(pool, '', []),
+    (error) => error instanceof AppError && error.status === 400,
+  );
+
+  const fallback = await recommendationService.recommend(
+    pool,
+    'Web Development',
+    [12, '', '  API  '],
+    async () => {
+      throw new Error('provider unavailable');
+    },
+  );
+  assert.equal(fallback.fallback, true);
+
+  const malformed = await recommendationService.recommend(
+    pool,
+    'Web Development',
+    null,
+    async () => ({
+      candidates: [{ content: { parts: [{ text: '{"recommendations":"not-an-array"}' }] } }],
+    }),
+  );
+  assert.equal(malformed.fallback, true);
+});
+
+test('coverage Gemini client handles missing key, provider errors and valid responses', async () => {
+  const originalKey = process.env.GEMINI_API_KEY;
+  const originalFetch = global.fetch;
+  try {
+    delete process.env.GEMINI_API_KEY;
+    await assert.rejects(
+      recommendationService.geminiClient({}),
+      (error) => /GEMINI_API_KEY/.test(error.message),
+    );
+
+    process.env.GEMINI_API_KEY = 'test-key';
+    global.fetch = async () => ({ ok: false, status: 429 });
+    await assert.rejects(
+      recommendationService.geminiClient({}),
+      (error) => /429/.test(error.message),
+    );
+
+    global.fetch = async () => ({
+      ok: true,
+      json: async () => ({ candidates: [] }),
+    });
+    const response = await recommendationService.geminiClient({});
+    assert.deepEqual(response, { candidates: [] });
+  } finally {
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalKey;
+    global.fetch = originalFetch;
+  }
+});
+
+test('coverage list membership and recommendation result branches', async () => {
+  const mine = await studyGroupService.listMine(pool, 'join-user');
+  assert.ok(Array.isArray(mine));
+
+  await assert.rejects(
+    authService.signIn(pool, { email: 42, password: 'anything' }),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+
+  const malformed = await recommendationService.recommend(
+    pool,
+    'Web Development',
+    ['Accessible'],
+    async () => ({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              recommendations: [
+                null,
+                { id: 'group-web-platforms', reason: 42 },
+                { id: 'missing-group', reason: 'Missing' },
+              ],
+            }),
+          }],
+        },
+      }],
+    }),
+  );
+  assert.equal(malformed.fallback, true);
+});
+
+test('coverage optional auth and cancelled-owner branches', async () => {
+  await assert.rejects(
+    authService.linkGoogle(pool, 'google-owner', undefined),
+    (error) => error instanceof AppError && error.status === 400,
+  );
+  await assert.rejects(
+    authService.linkGoogle(pool, 'google-owner', {
+      providerSubject: 'google-subject-number',
+      email: 42,
+    }),
+    (error) => error instanceof AppError && error.status === 400,
+  );
+
+  await assert.rejects(
+    studyGroupService.join(pool, 'join-user', 42),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+
+  const cancelled = await studyGroupService.create(pool, 'join-user', {
+    course: 'Coverage Course',
+    topic: 'Cancelled topic',
+    public_summary: 'Owner-managed test.',
+    meeting_at: new Date(Date.now() + 86400000).toISOString(),
+    capacity: 3,
+  });
+  await studyGroupService.cancel(pool, 'join-user', cancelled.id);
+  await assert.rejects(
+    studyGroupService.edit(pool, 'join-user', cancelled.id, {
+      course: 'Coverage Course',
+      topic: 'Changed topic',
+      public_summary: 'Should be rejected.',
+      meeting_at: new Date(Date.now() + 172800000).toISOString(),
+      capacity: 4,
+    }),
+    (error) => error instanceof AppError && error.status === 409,
+  );
+
+  const joined = await studyGroupService.join(pool, 'join-user', 'join-open-group');
+  assert.ok(joined.remaining_seats >= 0);
+  await studyGroupService.leave(pool, 'join-user', 'join-open-group');
+});
+
+test('coverage deterministic recommendations and missing Gemini fields', async () => {
+  const direct = recommendationService.deterministicMatches(
+    [{ id: 'none', course: 'Math', topic: 'Algebra' }],
+    ['Web', 'API'],
+  );
+  assert.deepEqual(direct, []);
+
+  const missingCandidates = await recommendationService.recommend(
+    pool,
+    'Web Development',
+    [],
+    async () => ({ candidates: [] }),
+  );
+  assert.equal(missingCandidates.fallback, true);
+
+  const missingText = await recommendationService.recommend(
+    pool,
+    'Web Development',
+    [],
+    async () => ({ candidates: [{ content: { parts: [{}] } }] }),
+  );
+  assert.equal(missingText.fallback, true);
+
+  const falseItems = await recommendationService.recommend(
+    pool,
+    'Web Development',
+    [],
+    async () => ({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({ recommendations: [false, {}, { id: 'group-web-platforms' }] }),
+          }],
+        },
+      }],
+    }),
+  );
+  assert.equal(falseItems.fallback, true);
+});
+
+test('coverage closed study groups reject join and get', async () => {
+  await assert.rejects(
+    studyGroupService.join(pool, 'join-user', 'closed-web-group'),
+    (error) => error instanceof AppError && error.status === 404,
+  );
+  await assert.rejects(
+    studyGroupService.get(pool, 'join-user', 'closed-web-group'),
+    (error) => error instanceof AppError && error.status === 404,
+  );
+});
+
+test('coverage public search includes the signed-in membership view', async () => {
+  const fakePool = {
+    async query(sql, values) {
+      assert.equal(values.at(-1), 'join-user');
+      return { rows: [] };
+    },
+  };
+  const groups = await studyGroupService.search(fakePool, {
+    course: 'Web Development',
+    studentId: 'join-user',
+  });
+  assert.deepEqual(groups, []);
+});

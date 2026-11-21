@@ -77,4 +77,4 @@ Groups: ${JSON.stringify(publicGroups)}. Return JSON as {"recommendations":[{"id
   }
 };
 
-module.exports = { recommend, deterministicMatches };
+module.exports = { recommend, deterministicMatches, geminiClient };

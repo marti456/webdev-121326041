@@ -19,16 +19,18 @@ const normalizeFilter = (value) => typeof value === 'string' ? value.trim().slic
 const normalizeGroupInput = (input = {}) => {
   const course = typeof input.course === 'string' ? input.course.trim().slice(0, 100) : '';
   const topic = typeof input.topic === 'string' ? input.topic.trim().slice(0, 100) : '';
-  const publicSummary = typeof input.publicSummary === 'string'
-    ? input.publicSummary.trim().slice(0, 500)
-    : typeof input.public_summary === 'string'
-      ? input.public_summary.trim().slice(0, 500)
-      : '';
-  const meetingAt = typeof input.meetingAt === 'string'
-    ? input.meetingAt
-    : typeof input.meeting_at === 'string'
-      ? input.meeting_at
-      : '';
+  let publicSummary = '';
+  if (typeof input.publicSummary === 'string') {
+    publicSummary = input.publicSummary.trim().slice(0, 500);
+  } else if (typeof input.public_summary === 'string') {
+    publicSummary = input.public_summary.trim().slice(0, 500);
+  }
+  let meetingAt = '';
+  if (typeof input.meetingAt === 'string') {
+    meetingAt = input.meetingAt;
+  } else if (typeof input.meeting_at === 'string') {
+    meetingAt = input.meeting_at;
+  }
   const capacity = Number(input.capacity);
   if (!course || !topic || !publicSummary || !meetingAt) {
     throw new AppError(400, 'Course, topic, public summary and meeting time are required.');

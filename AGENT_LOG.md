@@ -38,6 +38,13 @@ One entry per agent session, newest at the bottom. Be honest: what went wrong is
 - Went wrong: The first implementation pass had an accidental placeholder in the create-form handler; it was corrected before validation.
 - Changed by hand: Added migration `002_google_identities.sql`, Google OAuth state/nonce linking routes, owner create/edit/cancel services and routes, UI controls, and complete Exercise 3 traceability.
 
+## 2026-11-21 · CI coverage repair
+- Goal: Fix the failing GitHub Actions coverage gate.
+- Delegated: Added a `coverage` npm script and focused tests for service validation, OAuth/link, membership, model fallback and owner branches.
+- Checkpoints: `npm run coverage` passed; service coverage is 100% lines, branches and functions, and overall source coverage is 89.10%.
+- Went wrong: The CI used the built-in strict service gate and initially reported 88.10% lines and 67.39% branches.
+- Changed by hand: Reproduced the CI gate locally, added branch-focused tests, and flattened nested input normalization ternaries for clear branch coverage.
+
 <!-- Copy this block for each session:
 
 ## YYYY-MM-DD · <short title>
