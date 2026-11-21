@@ -12,6 +12,8 @@ const { createApp } = require('../src/http/app');
 const { migrate } = require('../src/data/schema');
 const authService = require('../src/services/auth');
 const studyGroupService = require('../src/services/study-groups');
+const { AppError } = require('../src/errors');
+const recommendationService = require('../src/services/recommendations');
 
 const SESSION_SECRET = 'test-secret-with-more-than-thirty-two-characters';
 let pool;
@@ -222,4 +224,111 @@ test('study-group search trims filters and safely ignores non-string filters', a
   await studyGroupService.search(fakePool);
   assert.deepEqual(calls[1].values, []);
   assert.doesNotMatch(calls[1].sql, /ILIKE/);
+});
+
+test('AC-16 joining an open group is idempotent', async () => {
+  await pool.query(
+    `INSERT INTO users (id, email, password_hash)
+     VALUES ('join-user', 'join-user@example.edu', 'test-hash')`,
+  );
+  await pool.query(
+    `INSERT INTO study_groups
+       (id, slug, course, topic, public_summary, meeting_at, capacity, status)
+     VALUES
+       ('join-open-group', 'join-open-group', 'Web Development', 'Joining', 'Join test', NOW(), 4, 'open')`,
+  );
+
+  await studyGroupService.join(pool, 'join-user', 'join-open-group');
+  await studyGroupService.join(pool, 'join-user', 'join-open-group');
+
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::INTEGER AS count
+       FROM memberships
+      WHERE group_id = 'join-open-group' AND student_id = 'join-user'`,
+  );
+  assert.equal(rows[0].count, 1);
+});
+
+test('AC-17 joining a full group is refused with 409', async () => {
+  await pool.query(
+    `INSERT INTO users (id, email, password_hash)
+     VALUES ('full-owner', 'full-owner@example.edu', 'test-hash'),
+            ('full-user-1', 'full-user-1@example.edu', 'test-hash'),
+            ('full-user-2', 'full-user-2@example.edu', 'test-hash')`,
+  );
+  await pool.query(
+    `INSERT INTO study_groups
+       (id, slug, course, topic, public_summary, meeting_at, capacity, status)
+     VALUES
+       ('join-full-group', 'join-full-group', 'Web Development', 'Full', 'Full test', NOW(), 2, 'open')`,
+  );
+  await pool.query(
+    `INSERT INTO memberships (group_id, student_id)
+     VALUES ('join-full-group', 'full-user-1'), ('join-full-group', 'full-user-2')`,
+  );
+
+  await assert.rejects(
+    studyGroupService.join(pool, 'full-owner', 'join-full-group'),
+    (error) => error instanceof AppError && error.status === 409 && /full/i.test(error.message),
+  );
+});
+
+test('AC-18 leaving removes membership and returns an available seat', async () => {
+  const result = await studyGroupService.leave(pool, 'join-user', 'join-open-group');
+  assert.equal(result.remaining_seats, 4);
+
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::INTEGER AS count
+       FROM memberships
+      WHERE group_id = 'join-open-group' AND student_id = 'join-user'`,
+  );
+  assert.equal(rows[0].count, 0);
+});
+
+test('AC-10 Gemini recommendations contain only existing open groups and are labelled as suggestions', async () => {
+  const result = await recommendationService.recommend(
+    pool,
+    'Web Development',
+    ['Accessible'],
+    async () => ({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              recommendations: [
+                { id: 'group-web-platforms', reason: 'Matches accessible forms' },
+                { id: 'not-in-the-database', reason: 'Invalid' },
+              ],
+            }),
+          }],
+        },
+      }],
+    }),
+  );
+
+  assert.equal(result.fallback, false);
+  assert.equal(result.recommendations.length, 1);
+  assert.equal(result.recommendations[0].id, 'group-web-platforms');
+  assert.match(result.recommendations[0].reason, /Suggestion|Matches/i);
+});
+
+test('AC-11 invalid Gemini output falls back to deterministic course and topic matches', async () => {
+  const result = await recommendationService.recommend(
+    pool,
+    'Web Development',
+    ['API testing'],
+    async () => ({
+      candidates: [{
+        content: { parts: [{ text: '{"recommendations":[{"id":"not-in-the-database","reason":"fake"}]}' }] },
+      }],
+    }),
+  );
+
+  assert.equal(result.fallback, true);
+  const { rows: openGroups } = await pool.query(
+    `SELECT id FROM study_groups WHERE status = 'open'`,
+  );
+  const openIds = new Set(openGroups.map((group) => group.id));
+  assert.ok(result.recommendations.every((item) => openIds.has(item.id)));
+  assert.match(result.recommendations[0].reason, /Suggestion based on matching course or topic/i);
 });

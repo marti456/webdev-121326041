@@ -23,6 +23,14 @@ One entry per agent session, newest at the bottom. Be honest: what went wrong is
 - Went wrong: The in-memory PostgreSQL test adapter did not calculate `GREATEST` as PostgreSQL does, so remaining seats are derived from the membership count in the service layer instead.
 - Changed by hand: Added the initial PostgreSQL schema and seeded groups, Argon2id local auth with sessions and CSRF checks, public course/topic search and React screens. Added slice criteria AC-13 to AC-15 and tests for them. Google sign-in, Gemini, group membership actions and management remain out of scope.
 
+## 2026-11-21 · Exercise 3 join and leave slice
+- Goal: Deliver join and leave membership actions through the HTTP, service and data layers, with tests and the three project MCP tools.
+- Delegated: The agent may implement small, one-purpose changes after a written plan; it must stop before any commit for review of the staged diff and never push.
+- Checkpoints: Review the plan before code; run npm test and read failures before implementation; run npm test and the Exercise 3 self-check before every commit; review every staged line.
+- Checkpoints: Review the plan before code; npm test passed 18 tests; Vite build passed; MCP conformance passed 12/12.
+- Went wrong: The first leave test accidentally re-inserted an existing membership in pg-mem; the test fixture was corrected to leave the membership already created by the join test.
+- Changed by hand: Added the join/leave service and HTTP routes, Gemini recommendation fallback, and project MCP tools; reviewed and committed the staged feature diff.
+
 <!-- Copy this block for each session:
 
 ## YYYY-MM-DD · <short title>

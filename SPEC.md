@@ -53,6 +53,20 @@ Study groups for students to discover or organize sessions around a course and t
 Use React/Vite for the frontend, a Node/Express API and PostgreSQL. Screens: sign-in/sign-up, public group discovery and filters, group details, create/edit group, and My Groups with Gemini recommendations. Follow the responsive, keyboard and loading/empty/error/success-state checklist in `docs/UI.md`.
 
 ## Architecture
+### Exercise 3: join and leave a study group
+
+For `POST /api/groups/:id/join`, the browser sends the session cookie and CSRF token.
+`src/http/app.js` checks CSRF and that `req.session.user` exists (401), then calls
+`studyGroupService.join(pool, user.id, groupId)`. The service holds the open/full/unique
+membership rules and throws `AppError` for full or missing groups. `src/data/study-groups.js`
+is the only place that reads or writes the `study_groups` and `memberships` tables for this
+slice. The React UI in `src/client/main.jsx`/`src/client/group-results.mjs` calls the REST
+endpoint and renders loading, success, full/error and empty states.
+
+One mismatch is that public discovery currently returns data through `src/services/study-groups.js`
+and `src/data/study-groups.js`, while the MCP server in `mcp-server/server.js` is being
+expanded to call the same services. This is a layering fix, not an exception: lecture tools
+remain Exercise 1-only, while project tools cannot bypass services or write SQL themselves.
 <!-- Exercise 3. One request traced through every layer, naming the file for each one,
      plus one place where your own code does not match this layering. -->
 
@@ -78,6 +92,11 @@ Use React/Vite for the frontend, a Node/Express API and PostgreSQL. Screens: sig
 - [AC-14] A visitor whose course and topic filters match no open group sees an empty-state message and a way to change filters, and browsing adds no database rows.
 - [AC-15] A visitor who registers with a valid new email and password receives a signed-in session, and the database stores an Argon2id hash rather than the submitted password.
 
+### Slice 3: join and leave study groups
+- [AC-16] A signed-in student joining an open group appears in its membership once, and repeating the join does not add a duplicate membership.
+- [AC-17] A student attempting to join a full group receives a readable full message with 409 status, and no membership row is added.
+- [AC-18] A signed-in student leaving a group is removed from membership and the response reports the newly available seat.
+
 ## Traceability
 <!-- Filled in from Exercise 3 onward: each AC id, and the test that names it. -->
 | Criterion | Test |
@@ -88,9 +107,13 @@ Use React/Vite for the frontend, a Node/Express API and PostgreSQL. Screens: sig
 | AC-13 | `AC-13 discovery works without a signed-in session` |
 | AC-14 | `AC-14 empty filters render a message and a way to change filters` |
 | AC-15 | `AC-15 registration creates a signed-in session with an Argon2id hash` |
+| AC-16 | `AC-16 joining an open group is idempotent` |
+| AC-17 | `AC-17 joining a full group is refused with 409` |
+| AC-18 | `AC-18 leaving removes membership and returns an available seat` |
 
 ## Spec vs result
 <!-- After the agent builds the slice: which criteria passed, which it missed or reinterpreted, and what you changed in this spec because of it. -->
 - Passed: AC-1, AC-2, AC-3 and slice criteria AC-13 to AC-15 are covered by API, database and UI-render tests.
 - Missed or reinterpreted: the slice implements local registration and session sign-in plus public discovery; Google, model recommendations, membership and group management remain outside this slice as scoped.
 - Changed: added AC-13 to AC-15 to make the previously empty slice scope directly checkable, and documented their tests in Traceability.
+- Exercise 3 result: AC-16 to AC-18 are implemented and tested for idempotent join, full-group refusal and leave. Gemini fallback and the three project MCP tools are implemented; owner management and Google linking remain outside the delivered Exercise 3 slice.

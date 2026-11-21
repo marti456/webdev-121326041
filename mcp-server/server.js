@@ -1,6 +1,8 @@
 const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
+const { Pool } = require('pg');
+const studyGroupService = require('../src/services/study-groups');
 
 // The lectures, read once when the server starts.
 const lectures = JSON.parse(fs.readFileSync(path.join(__dirname, 'lectures.json'), 'utf8'));
@@ -40,6 +42,40 @@ const tools = [
       required: ['keyword'],
     },
   },
+  {
+    name: 'search_study_groups',
+    description: 'Search open study groups by course or topic using the same public study-group service as the application.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        course: { type: 'string', description: 'Course name or partial name' },
+        topic: { type: 'string', description: 'Topic or partial topic' },
+      },
+    },
+  },
+  {
+    name: 'get_study_group',
+    description: 'Return public details and available seats for one open study group for an authenticated student.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        studentId: { type: 'string', description: 'Authenticated student ID' },
+        groupId: { type: 'string', description: 'Study group ID' },
+      },
+      required: ['studentId', 'groupId'],
+    },
+  },
+  {
+    name: 'list_my_study_groups',
+    description: 'List open study groups owned or joined by the authenticated student using the application membership service.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        studentId: { type: 'string', description: 'Authenticated student ID' },
+      },
+      required: ['studentId'],
+    },
+  },
 ];
 
 // Print one reply as one line of JSON on stdout. process.stdout.write flushes on each call.
@@ -48,7 +84,12 @@ function send(reply) {
 }
 
 // Run one tool call and return its reply.
-function callTool(id, name, args) {
+let pool;
+const projectPool = () => pool ?? (pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+}));
+
+async function callTool(id, name, args) {
   if (name === 'find_lecture') {
     const lecture = lectures.find((l) => l.number === args.number);
     if (!lecture) {
@@ -69,12 +110,37 @@ function callTool(id, name, args) {
     const text = found.map((l) => 'Lecture ' + l.number + ': ' + l.title + '. Topics: ' + l.topics).join('\n');
     return textResult(id, text, false);
   }
+  if (name === 'search_study_groups') {
+    try {
+      const groups = await studyGroupService.search(projectPool(), args);
+      return textResult(id, JSON.stringify(groups), false);
+    } catch (error) {
+      console.error('search_study_groups failed:', error.message);
+      return textResult(id, 'Study group search is unavailable.', true);
+    }
+  }
+  if (name === 'get_study_group') {
+    try {
+      const group = await studyGroupService.get(projectPool(), args.studentId, args.groupId);
+      return textResult(id, JSON.stringify(group), false);
+    } catch (error) {
+      return textResult(id, error.message, true);
+    }
+  }
+  if (name === 'list_my_study_groups') {
+    try {
+      const groups = await studyGroupService.listMine(projectPool(), args.studentId);
+      return textResult(id, JSON.stringify(groups), false);
+    } catch (error) {
+      return textResult(id, error.message, true);
+    }
+  }
   // A tool we never offered: the message itself is wrong, so it is a protocol error.
   return errorReply(id, -32602, 'Unknown tool: ' + name);
 }
 
 // Decide what to answer. Return the reply, or null to answer nothing.
-function handle(msg) {
+async function handle(msg) {
   if (msg.method === 'initialize') {
     return {
       jsonrpc: '2.0',
@@ -94,7 +160,7 @@ function handle(msg) {
   }
   if (msg.method === 'tools/call') {
     const params = msg.params || {};
-    return callTool(msg.id, params.name, params.arguments || {});
+    return await callTool(msg.id, params.name, params.arguments || {});
   }
   if (msg.id !== undefined) {
     // Any other request we do not know.
@@ -105,7 +171,7 @@ function handle(msg) {
 
 const lines = readline.createInterface({ input: process.stdin });
 
-lines.on('line', (line) => {
+lines.on('line', async (line) => {
   // Log to stderr. Never print to stdout: the client reads stdout as protocol.
   console.error('got: ' + line);
   if (line.trim() === '') return;
@@ -119,7 +185,7 @@ lines.on('line', (line) => {
   }
 
   try {
-    const reply = handle(msg);
+    const reply = await handle(msg);
     if (reply) send(reply);
   } catch (err) {
     // Never crash: report the failure and keep reading.

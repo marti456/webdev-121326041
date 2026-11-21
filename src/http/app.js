@@ -7,6 +7,7 @@ const connectPgSimple = require('connect-pg-simple');
 const { AppError } = require('../errors');
 const authService = require('../services/auth');
 const studyGroupService = require('../services/study-groups');
+const recommendationService = require('../services/recommendations');
 
 const COOKIE_NAME = 'study_groups.sid';
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
@@ -83,8 +84,30 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
     });
   });
   app.get('/api/groups', asyncRoute(async (req, res) => {
-    const groups = await studyGroupService.search(pool, req.query);
+    const groups = await studyGroupService.search(pool, {
+      ...req.query,
+      studentId: req.session.user?.id,
+    });
     res.json({ groups });
+  }));
+  app.get('/api/groups/recommendations', asyncRoute(async (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to get recommendations.');
+    const result = await recommendationService.recommend(
+      pool,
+      req.query.course,
+      typeof req.query.topic === 'string' ? [req.query.topic] : [],
+    );
+    res.json(result);
+  }));
+  app.post('/api/groups/:id/join', requireCsrf, asyncRoute(async (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to join a study group.');
+    const result = await studyGroupService.join(pool, req.session.user.id, req.params.id);
+    res.status(200).json({ group: result, notice: 'You joined the study group.' });
+  }));
+  app.delete('/api/groups/:id/join', requireCsrf, asyncRoute(async (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to leave a study group.');
+    const result = await studyGroupService.leave(pool, req.session.user.id, req.params.id);
+    res.json({ group: result, notice: 'You left the study group.' });
   }));
 
   if (staticDir) app.use(express.static(staticDir));

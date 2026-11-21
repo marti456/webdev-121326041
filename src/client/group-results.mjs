@@ -7,7 +7,7 @@ const formatMeetingTime = (meetingAt) => new Intl.DateTimeFormat(undefined, {
   timeStyle: 'short',
 }).format(new Date(meetingAt));
 
-export default function GroupResults({ groups, loading, onClear }) {
+export default function GroupResults({ groups, loading, onClear, user, membershipAction, onJoin, onLeave }) {
   if (loading) return h('p', { className: 'state-card', role: 'status' }, 'Finding open groups…');
 
   if (groups.length === 0) {
@@ -31,6 +31,14 @@ export default function GroupResults({ groups, loading, onClear }) {
         h('time', { dateTime: group.meeting_at }, formatMeetingTime(group.meeting_at)),
         h('span', null, `Capacity ${group.capacity}`),
       ),
+      user && h('button', {
+        className: 'button button-outline',
+        type: 'button',
+        disabled: membershipAction === group.id,
+        onClick: () => group.is_joined ? onLeave(group.id) : onJoin(group.id),
+      }, membershipAction === group.id
+        ? 'Please wait…'
+        : group.is_joined ? 'Leave group' : 'Join group'),
     ),
   ));
 }

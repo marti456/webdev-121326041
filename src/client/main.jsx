@@ -27,6 +27,7 @@ function App() {
   const [loadingAuth, setLoadingAuth] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [membershipAction, setMembershipAction] = useState('');
 
   const loadGroups = async (filters = {}) => {
     setLoadingGroups(true);
@@ -104,6 +105,46 @@ function App() {
     loadGroups();
   };
 
+  const joinGroup = async (groupId) => {
+    setMembershipAction(groupId);
+    setError('');
+    setNotice('');
+    try {
+      const result = await request(`/api/groups/${encodeURIComponent(groupId)}/join`, {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': csrfToken },
+      });
+      setGroups((current) => current.map((group) => group.id === groupId
+        ? { ...group, is_joined: true, remaining_seats: result.group.remaining_seats }
+        : group));
+      setNotice(result.notice);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setMembershipAction('');
+    }
+  };
+
+  const leaveGroup = async (groupId) => {
+    setMembershipAction(groupId);
+    setError('');
+    setNotice('');
+    try {
+      const result = await request(`/api/groups/${encodeURIComponent(groupId)}/join`, {
+        method: 'DELETE',
+        headers: { 'X-CSRF-Token': csrfToken },
+      });
+      setGroups((current) => current.map((group) => group.id === groupId
+        ? { ...group, is_joined: false, remaining_seats: result.group.remaining_seats }
+        : group));
+      setNotice(result.notice);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setMembershipAction('');
+    }
+  };
+
   return (
     <main className="page-shell">
       <header className="topbar">
@@ -150,7 +191,15 @@ function App() {
 
           {error && <p className="feedback error" role="alert">{error}</p>}
           {notice && <p className="feedback success" role="status">{notice}</p>}
-          <GroupResults groups={groups} loading={loadingGroups} onClear={clearFilters} />
+          <GroupResults
+            groups={groups}
+            loading={loadingGroups}
+            onClear={clearFilters}
+            user={user}
+            membershipAction={membershipAction}
+            onJoin={joinGroup}
+            onLeave={leaveGroup}
+          />
         </div>
 
         <aside className="account-panel" id="account">
