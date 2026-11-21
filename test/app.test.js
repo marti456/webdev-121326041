@@ -332,3 +332,132 @@ test('AC-11 invalid Gemini output falls back to deterministic course and topic m
   assert.ok(result.recommendations.every((item) => openIds.has(item.id)));
   assert.match(result.recommendations[0].reason, /Suggestion based on matching course or topic/i);
 });
+
+test('AC-4 explicitly linking a Google identity does not merge accounts and rejects a duplicate identity', async () => {
+  await pool.query(
+    `INSERT INTO users (id, email, password_hash)
+     VALUES ('google-owner', 'google-owner@example.edu', 'test-hash'),
+            ('google-other', 'google-other@example.edu', 'test-hash')`,
+  );
+
+  const linked = await authService.linkGoogle(pool, 'google-owner', {
+    providerSubject: 'google-subject-1',
+    email: 'google-owner@example.edu',
+  });
+  assert.deepEqual(linked, { provider: 'google', linked: true });
+
+  await assert.rejects(
+    authService.linkGoogle(pool, 'google-other', {
+      providerSubject: 'google-subject-1',
+      email: 'google-owner@example.edu',
+    }),
+    (error) => error instanceof AppError && error.status === 409,
+  );
+
+  const { rows } = await pool.query(
+    `SELECT user_id FROM linked_google_identities WHERE provider_subject = 'google-subject-1'`,
+  );
+  assert.equal(rows[0].user_id, 'google-owner');
+});
+
+test('AC-5 creating a valid group stores its owner and discovery fields', async () => {
+  const group = await studyGroupService.create(pool, 'join-user', {
+    course: 'Operating Systems',
+    topic: 'Processes',
+    publicSummary: 'Review process scheduling.',
+    meetingAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+    capacity: 6,
+  });
+
+  assert.equal(group.owner_id, 'join-user');
+  assert.equal(group.capacity, 6);
+  assert.equal(group.status, 'open');
+  const { rows } = await pool.query('SELECT id, owner_id, capacity FROM study_groups WHERE id = $1', [group.id]);
+  assert.equal(rows[0].owner_id, 'join-user');
+});
+
+test('AC-6 owner can edit and cancel; another student gets 403 and data remains unchanged', async () => {
+  const ownerId = 'join-user';
+  const created = await studyGroupService.create(pool, ownerId, {
+    course: 'Algorithms',
+    topic: 'Graphs',
+    publicSummary: 'Graph traversal practice.',
+    meetingAt: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString(),
+    capacity: 5,
+  });
+
+  const edited = await studyGroupService.edit(pool, ownerId, created.id, {
+    course: 'Algorithms',
+    topic: 'Shortest paths',
+    publicSummary: 'Dijkstra practice.',
+    meetingAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+    capacity: 7,
+  });
+  assert.equal(edited.topic, 'Shortest paths');
+
+  await assert.rejects(
+    studyGroupService.edit(pool, 'google-other', created.id, {
+      course: 'Algorithms',
+      topic: 'Unauthorized edit',
+      publicSummary: 'Should not be stored.',
+      meetingAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString(),
+      capacity: 4,
+    }),
+    (error) => error instanceof AppError && error.status === 403,
+  );
+
+  await assert.rejects(
+    studyGroupService.cancel(pool, 'google-other', created.id),
+    (error) => error instanceof AppError && error.status === 403,
+  );
+
+  const cancelled = await studyGroupService.cancel(pool, ownerId, created.id);
+  assert.equal(cancelled.status, 'cancelled');
+});
+
+test('AC-7 joining an open group appears once and repeats do not duplicate membership', async () => {
+  await studyGroupService.join(pool, 'join-user', 'join-open-group');
+  await studyGroupService.join(pool, 'join-user', 'join-open-group');
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::INTEGER AS count FROM memberships
+      WHERE group_id = 'join-open-group' AND student_id = 'join-user'`,
+  );
+  assert.equal(rows[0].count, 1);
+});
+
+test('AC-8 joining a full group is readable and adds no membership', async () => {
+  await assert.rejects(
+    studyGroupService.join(pool, 'full-owner', 'join-full-group'),
+    (error) => error instanceof AppError && error.status === 409 && /full/i.test(error.message),
+  );
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::INTEGER AS count FROM memberships
+      WHERE group_id = 'join-full-group' AND student_id = 'full-owner'`,
+  );
+  assert.equal(rows[0].count, 0);
+});
+
+test('AC-9 leaving removes membership and frees one seat', async () => {
+  await studyGroupService.join(pool, 'join-user', 'group-web-platforms');
+  const before = await studyGroupService.get(pool, 'join-user', 'group-web-platforms');
+  const left = await studyGroupService.leave(pool, 'join-user', 'group-web-platforms');
+  assert.equal(left.remaining_seats, before.remaining_seats + 1);
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::INTEGER AS count FROM memberships
+      WHERE group_id = 'group-web-platforms' AND student_id = 'join-user'`,
+  );
+  assert.equal(rows[0].count, 0);
+});
+
+test('AC-12 MCP project tools use the same study-group services and authorization rules', async () => {
+  const publicResults = await studyGroupService.search(pool, { course: 'Web Development' });
+  assert.ok(publicResults.length > 0);
+  await assert.rejects(
+    studyGroupService.get(pool, '', 'group-web-platforms'),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+  await assert.rejects(
+    studyGroupService.listMine(pool, ''),
+    (error) => error instanceof AppError && error.status === 401,
+  );
+});

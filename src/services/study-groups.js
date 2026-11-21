@@ -7,10 +7,41 @@ const {
   addMembership,
   removeMembership,
   listStudentGroups,
+  createStudyGroup,
+  updateStudyGroup,
+  cancelStudyGroup,
 } = require('../data/study-groups');
 const { AppError } = require('../errors');
+const { randomUUID } = require('node:crypto');
 
 const normalizeFilter = (value) => typeof value === 'string' ? value.trim().slice(0, 100) : '';
+
+const normalizeGroupInput = (input = {}) => {
+  const course = typeof input.course === 'string' ? input.course.trim().slice(0, 100) : '';
+  const topic = typeof input.topic === 'string' ? input.topic.trim().slice(0, 100) : '';
+  const publicSummary = typeof input.publicSummary === 'string'
+    ? input.publicSummary.trim().slice(0, 500)
+    : typeof input.public_summary === 'string'
+      ? input.public_summary.trim().slice(0, 500)
+      : '';
+  const meetingAt = typeof input.meetingAt === 'string'
+    ? input.meetingAt
+    : typeof input.meeting_at === 'string'
+      ? input.meeting_at
+      : '';
+  const capacity = Number(input.capacity);
+  if (!course || !topic || !publicSummary || !meetingAt) {
+    throw new AppError(400, 'Course, topic, public summary and meeting time are required.');
+  }
+  const meetingDate = new Date(meetingAt);
+  if (Number.isNaN(meetingDate.valueOf()) || meetingDate.valueOf() <= Date.now()) {
+    throw new AppError(400, 'Meeting time must be a valid future date.');
+  }
+  if (!Number.isInteger(capacity) || capacity < 2 || capacity > 20) {
+    throw new AppError(400, 'Capacity must be an integer from 2 to 20.');
+  }
+  return { course, topic, publicSummary, meetingAt: meetingDate.toISOString(), capacity };
+};
 
 const search = async (pool, filters = {}) => {
   const groups = await searchOpenGroups(pool, {
@@ -82,4 +113,33 @@ const listMine = async (pool, studentId) => {
   }));
 };
 
-module.exports = { search, join, leave, get, listMine };
+const create = async (pool, studentId, input) => {
+  if (!studentId) throw new AppError(401, 'Sign in to create a study group.');
+  const group = normalizeGroupInput(input);
+  const id = randomUUID();
+  const slug = `${group.topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${id.slice(0, 8)}`;
+  return createStudyGroup(pool, { id, slug, ...group, ownerId: studentId });
+};
+
+const assertOwner = (group, studentId) => {
+  if (!group) throw new AppError(404, 'That study group was not found.');
+  if (group.owner_id !== studentId) throw new AppError(403, 'Only the group owner can change this group.');
+};
+
+const edit = async (pool, studentId, groupId, input) => {
+  if (!studentId) throw new AppError(401, 'Sign in to edit a study group.');
+  const group = await findGroupMembership(pool, groupId);
+  assertOwner(group, studentId);
+  if (group.status !== 'open') throw new AppError(409, 'A cancelled group cannot be edited.');
+  const updates = normalizeGroupInput(input);
+  return updateStudyGroup(pool, groupId, updates);
+};
+
+const cancel = async (pool, studentId, groupId) => {
+  if (!studentId) throw new AppError(401, 'Sign in to cancel a study group.');
+  const group = await findGroupMembership(pool, groupId);
+  assertOwner(group, studentId);
+  return cancelStudyGroup(pool, groupId);
+};
+
+module.exports = { search, join, leave, get, listMine, create, edit, cancel };

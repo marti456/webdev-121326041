@@ -18,4 +18,23 @@ const findUserByEmail = async (pool, email) => {
   return rows[0] ?? null;
 };
 
-module.exports = { createUser, findUserByEmail };
+const findGoogleIdentity = async (pool, providerSubject) => {
+  const { rows } = await pool.query(
+    `SELECT provider_subject, user_id, email
+       FROM linked_google_identities
+      WHERE provider_subject = $1`,
+    [providerSubject],
+  );
+  return rows[0] ?? null;
+};
+
+const linkGoogleIdentity = async (pool, { providerSubject, userId, email }) => {
+  await pool.query(
+    `INSERT INTO linked_google_identities (provider_subject, user_id, email)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (provider_subject) DO NOTHING`,
+    [providerSubject, userId, email],
+  );
+};
+
+module.exports = { createUser, findUserByEmail, findGoogleIdentity, linkGoogleIdentity };

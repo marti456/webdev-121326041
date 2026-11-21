@@ -94,6 +94,42 @@ const listStudentGroups = async (pool, studentId) => {
   return rows;
 };
 
+const createStudyGroup = async (pool, group) => {
+  const { rows } = await pool.query(
+    `INSERT INTO study_groups
+       (id, slug, course, topic, public_summary, meeting_at, capacity, status, owner_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', $8)
+     RETURNING id, slug, course, topic, public_summary, meeting_at, capacity, status, owner_id`,
+    [group.id, group.slug, group.course, group.topic, group.publicSummary, group.meetingAt, group.capacity, group.ownerId],
+  );
+  return rows[0];
+};
+
+const updateStudyGroup = async (pool, groupId, updates) => {
+  const { rows } = await pool.query(
+    `UPDATE study_groups
+        SET course = COALESCE($2, course),
+            topic = COALESCE($3, topic),
+            public_summary = COALESCE($4, public_summary),
+            meeting_at = COALESCE($5, meeting_at),
+            capacity = COALESCE($6, capacity)
+      WHERE id = $1
+      RETURNING id, slug, course, topic, public_summary, meeting_at, capacity, status, owner_id`,
+    [groupId, updates.course, updates.topic, updates.publicSummary, updates.meetingAt, updates.capacity],
+  );
+  return rows[0] ?? null;
+};
+
+const cancelStudyGroup = async (pool, groupId) => {
+  const { rows } = await pool.query(
+    `UPDATE study_groups SET status = 'cancelled'
+      WHERE id = $1
+      RETURNING id, status, owner_id`,
+    [groupId],
+  );
+  return rows[0] ?? null;
+};
+
 module.exports = {
   searchOpenGroups,
   findGroupMembership,
@@ -101,4 +137,7 @@ module.exports = {
   addMembership,
   removeMembership,
   listStudentGroups,
+  createStudyGroup,
+  updateStudyGroup,
+  cancelStudyGroup,
 };

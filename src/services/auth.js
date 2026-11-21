@@ -3,7 +3,7 @@
 const argon2 = require('argon2');
 const { randomUUID } = require('node:crypto');
 const { AppError } = require('../errors');
-const { createUser, findUserByEmail } = require('../data/users');
+const { createUser, findUserByEmail, findGoogleIdentity, linkGoogleIdentity } = require('../data/users');
 
 const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
 
@@ -50,4 +50,20 @@ const signIn = async (pool, { email, password }, verifyPassword = argon2.verify)
   return { id: user.id, email: user.email };
 };
 
-module.exports = { register, signIn };
+const linkGoogle = async (pool, userId, identity) => {
+  if (typeof userId !== 'string' || !userId) throw new AppError(401, 'Sign in to link Google.');
+  const providerSubject = typeof identity?.providerSubject === 'string' ? identity.providerSubject.trim() : '';
+  const email = typeof identity?.email === 'string' ? identity.email.trim().toLowerCase() : '';
+  if (!providerSubject || !email) throw new AppError(400, 'Google identity information is incomplete.');
+
+  const existing = await findGoogleIdentity(pool, providerSubject);
+  if (existing && existing.user_id !== userId) {
+    throw new AppError(409, 'This Google identity is already linked to another account.');
+  }
+  if (existing) return { provider: 'google', linked: true };
+
+  await linkGoogleIdentity(pool, { providerSubject, userId, email });
+  return { provider: 'google', linked: true };
+};
+
+module.exports = { register, signIn, linkGoogle };

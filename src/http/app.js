@@ -83,6 +83,63 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
       return res.status(204).end();
     });
   });
+  app.post('/api/auth/google/link/start', requireCsrf, (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to link Google.');
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) throw new AppError(503, 'Google sign-in is not configured.');
+    const state = crypto.randomBytes(32).toString('hex');
+    const nonce = crypto.randomBytes(32).toString('hex');
+    req.session.googleLink = { state, nonce };
+    const redirectUri = `${publicBaseUrl}/api/auth/google/link/callback`;
+    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    url.searchParams.set('client_id', clientId);
+    url.searchParams.set('redirect_uri', redirectUri);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('scope', 'openid email');
+    url.searchParams.set('state', state);
+    url.searchParams.set('nonce', nonce);
+    res.json({ url: url.toString() });
+  });
+  app.get('/api/auth/google/link/callback', asyncRoute(async (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to link Google.');
+    const expected = req.session.googleLink;
+    if (!expected || typeof req.query.state !== 'string' || req.query.state !== expected.state) {
+      throw new AppError(400, 'Google sign-in state is invalid.');
+    }
+    if (typeof req.query.code !== 'string') throw new AppError(400, 'Google did not return an authorization code.');
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    if (!clientId || !clientSecret) throw new AppError(503, 'Google sign-in is not configured.');
+    const redirectUri = `${publicBaseUrl}/api/auth/google/link/callback`;
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: req.query.code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!tokenResponse.ok) throw new AppError(400, 'Google authorization could not be completed.');
+    const tokens = await tokenResponse.json();
+    const verifyResponse = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokens.id_token)}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!verifyResponse.ok) throw new AppError(400, 'Google identity could not be verified.');
+    const identity = await verifyResponse.json();
+    if (identity.aud !== clientId || identity.nonce !== expected.nonce || typeof identity.sub !== 'string') {
+      throw new AppError(400, 'Google identity is invalid.');
+    }
+    await authService.linkGoogle(pool, req.session.user.id, {
+      providerSubject: identity.sub,
+      email: identity.email,
+    });
+    delete req.session.googleLink;
+    res.redirect('/');
+  }));
   app.get('/api/groups', asyncRoute(async (req, res) => {
     const groups = await studyGroupService.search(pool, {
       ...req.query,
@@ -108,6 +165,21 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
     if (!req.session.user) throw new AppError(401, 'Sign in to leave a study group.');
     const result = await studyGroupService.leave(pool, req.session.user.id, req.params.id);
     res.json({ group: result, notice: 'You left the study group.' });
+  }));
+  app.post('/api/groups', requireCsrf, asyncRoute(async (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to create a study group.');
+    const group = await studyGroupService.create(pool, req.session.user.id, req.body);
+    res.status(201).json({ group });
+  }));
+  app.patch('/api/groups/:id', requireCsrf, asyncRoute(async (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to edit a study group.');
+    const group = await studyGroupService.edit(pool, req.session.user.id, req.params.id, req.body);
+    res.json({ group });
+  }));
+  app.post('/api/groups/:id/cancel', requireCsrf, asyncRoute(async (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to cancel a study group.');
+    const group = await studyGroupService.cancel(pool, req.session.user.id, req.params.id);
+    res.json({ group });
   }));
 
   if (staticDir) app.use(express.static(staticDir));

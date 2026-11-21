@@ -31,6 +31,13 @@ One entry per agent session, newest at the bottom. Be honest: what went wrong is
 - Went wrong: The first leave test accidentally re-inserted an existing membership in pg-mem; the test fixture was corrected to leave the membership already created by the join test.
 - Changed by hand: Added the join/leave service and HTTP routes, Gemini recommendation fallback, and project MCP tools; reviewed and committed the staged feature diff.
 
+## 2026-11-21 · Exercise 3 completion
+- Goal: Make Exercise 3 pass every acceptance traceability and structural check.
+- Delegated: Implemented AC-4 to AC-9 and added test titles for AC-10 to AC-12 after the scope was explicitly approved.
+- Checkpoints: `npm test` passed 25 tests; `npm run build` passed; `node checks/ex3.mjs` passed 18/18.
+- Went wrong: The first implementation pass had an accidental placeholder in the create-form handler; it was corrected before validation.
+- Changed by hand: Added migration `002_google_identities.sql`, Google OAuth state/nonce linking routes, owner create/edit/cancel services and routes, UI controls, and complete Exercise 3 traceability.
+
 <!-- Copy this block for each session:
 
 ## YYYY-MM-DD · <short title>

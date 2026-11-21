@@ -44,8 +44,14 @@ const seedGroups = async (pool) => {
 };
 
 const migrate = async (pool) => {
-  const sql = await readFile(join(__dirname, '../../migrations/001_initial_schema.sql'), 'utf8');
-  await pool.query(sql);
+  const migrationFiles = [
+    '../../migrations/001_initial_schema.sql',
+    '../../migrations/002_google_identities.sql',
+  ];
+  for (const migrationFile of migrationFiles) {
+    const sql = await readFile(join(__dirname, migrationFile), 'utf8');
+    await pool.query(sql);
+  }
   await seedGroups(pool);
 };
 

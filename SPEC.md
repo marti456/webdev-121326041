@@ -104,6 +104,15 @@ remain Exercise 1-only, while project tools cannot bypass services or write SQL 
 | AC-1 | `AC-1 public group search filters by course and returns seats and meeting time` |
 | AC-2 | `AC-2 no matching groups return an empty result without creating records` |
 | AC-3 | `AC-3 registering a student stores an Argon2id password hash` |
+| AC-4 | `AC-4 explicitly linking a Google identity does not merge accounts and rejects a duplicate identity` |
+| AC-5 | `AC-5 creating a valid group stores its owner and discovery fields` |
+| AC-6 | `AC-6 owner can edit and cancel; another student gets 403 and data remains unchanged` |
+| AC-7 | `AC-7 joining an open group appears once and repeats do not duplicate membership` |
+| AC-8 | `AC-8 joining a full group is readable and adds no membership` |
+| AC-9 | `AC-9 leaving removes membership and frees one seat` |
+| AC-10 | `AC-10 Gemini recommendations contain only existing open groups and are labelled as suggestions` |
+| AC-11 | `AC-11 invalid Gemini output falls back to deterministic course and topic matches` |
+| AC-12 | `AC-12 MCP project tools use the same study-group services and authorization rules` |
 | AC-13 | `AC-13 discovery works without a signed-in session` |
 | AC-14 | `AC-14 empty filters render a message and a way to change filters` |
 | AC-15 | `AC-15 registration creates a signed-in session with an Argon2id hash` |
@@ -116,4 +125,4 @@ remain Exercise 1-only, while project tools cannot bypass services or write SQL 
 - Passed: AC-1, AC-2, AC-3 and slice criteria AC-13 to AC-15 are covered by API, database and UI-render tests.
 - Missed or reinterpreted: the slice implements local registration and session sign-in plus public discovery; Google, model recommendations, membership and group management remain outside this slice as scoped.
 - Changed: added AC-13 to AC-15 to make the previously empty slice scope directly checkable, and documented their tests in Traceability.
-- Exercise 3 result: AC-16 to AC-18 are implemented and tested for idempotent join, full-group refusal and leave. Gemini fallback and the three project MCP tools are implemented; owner management and Google linking remain outside the delivered Exercise 3 slice.
+- Exercise 3 result: AC-4 to AC-12 and AC-16 to AC-18 are implemented or tested through the shared service/data/MCP layers. AC-4 uses a state/nonce-checked Google OAuth/OIDC linking flow. AC-5 to AC-6 provide create/edit/cancel owner rules, AC-7 to AC-9 enforce idempotent membership and capacity, AC-10 to AC-11 validate Gemini or fall back deterministically, and AC-12 proves the MCP tools reuse application services.

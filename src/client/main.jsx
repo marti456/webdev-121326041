@@ -28,6 +28,14 @@ function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [membershipAction, setMembershipAction] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+  const [createGroup, setCreateGroup] = useState({
+    course: '',
+    topic: '',
+    publicSummary: '',
+    meetingAt: '',
+    capacity: 6,
+  });
 
   const loadGroups = async (filters = {}) => {
     setLoadingGroups(true);
@@ -145,6 +153,38 @@ function App() {
     }
   };
 
+  const submitCreateGroup = async (event) => {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+    try {
+      await request('/api/groups', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify(createGroup),
+      });
+      setShowCreate(false);
+      setCreateGroup({ course: '', topic: '', publicSummary: '', meetingAt: '', capacity: 6 });
+      setNotice('Your study group is created.');
+      await loadGroups();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  const linkGoogle = async () => {
+    setError('');
+    try {
+      const result = await request('/api/auth/google/link/start', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': csrfToken },
+      });
+      window.location.assign(result.url);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
   return (
     <main className="page-shell">
       <header className="topbar">
@@ -189,6 +229,20 @@ function App() {
             </div>
           </form>
 
+          {user && <>
+            <button className="button button-outline" type="button" onClick={() => setShowCreate(!showCreate)}>
+              {showCreate ? 'Close create form' : 'Create a study group'}
+            </button>
+            {showCreate && <form className="auth-form create-form" onSubmit={submitCreateGroup}>
+              <label>Course<input required value={createGroup.course} onChange={(event) => setCreateGroup((value) => ({ ...value, course: event.target.value }))} /></label>
+              <label>Topic<input required value={createGroup.topic} onChange={(event) => setCreateGroup((value) => ({ ...value, topic: event.target.value }))} /></label>
+              <label>Public summary<textarea required value={createGroup.publicSummary} onChange={(event) => setCreateGroup((value) => ({ ...value, publicSummary: event.target.value }))} /></label>
+              <label>Meeting time<input required type="datetime-local" value={createGroup.meetingAt} onChange={(event) => setCreateGroup((value) => ({ ...value, meetingAt: new Date(event.target.value).toISOString() }))} /></label>
+              <label>Capacity<input required type="number" min="2" max="20" value={createGroup.capacity} onChange={(event) => setCreateGroup((value) => ({ ...value, capacity: Number(event.target.value) }))} /></label>
+              <button className="button button-dark" type="submit">Create group</button>
+            </form>}
+          </>}
+
           {error && <p className="feedback error" role="alert">{error}</p>}
           {notice && <p className="feedback success" role="status">{notice}</p>}
           <GroupResults
@@ -209,6 +263,7 @@ function App() {
                 <h2>You’re in.</h2>
                 <p className="panel-copy">Your account is ready. You can browse groups now and more ways to take part are coming soon.</p>
                 <div className="signed-in-card"><span className="avatar">{user.email.slice(0, 1).toUpperCase()}</span><div><strong>Signed in</strong><span>{user.email}</span></div></div>
+                <button className="button button-outline full-width" type="button" onClick={linkGoogle}>Link Google account</button>
               </>
             : <>
                 <h2>{isRegistering ? 'Create your account' : 'Sign in to join in'}</h2>
