@@ -61,6 +61,17 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
     });
   });
 
+  // Liveness and database check for Render and for people: 200 when the database answers, 503 when it does not.
+  app.get('/health', async (_req, res) => {
+    try {
+      await pool.query('SELECT 1');
+      res.json({ status: 'ok', db: 'ok' });
+    } catch (error) {
+      console.error('Health check: database unreachable:', error.message);
+      res.status(503).json({ status: 'error', db: 'down' });
+    }
+  });
+
   app.get('/api/auth/csrf', (req, res) => res.json({ csrfToken: csrfToken(req) }));
   app.get('/api/auth/me', (req, res) => {
     if (!req.session.user) return res.json({ user: null });
@@ -187,7 +198,9 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
   app.use((error, _req, res, _next) => {
     if (error instanceof AppError) return res.status(error.status).json({ error: error.message });
     if (error.status === 400) return res.status(400).json({ error: 'The request could not be read.' });
-    console.error('Request failed:', error.message);
+    if (error.status === 413) return res.status(413).json({ error: 'The request is too large.' });
+    // Full details go to the server log only; the user gets one sentence.
+    console.error('Request failed:', error.stack ?? error);
     return res.status(500).json({ error: 'Something went wrong. Please try again.' });
   });
 

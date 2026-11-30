@@ -4,19 +4,23 @@ require('dotenv').config();
 const { Pool } = require('pg');
 const { migrate } = require('./src/data/schema');
 const { createApp } = require('./src/http/app');
+const { checkEnv } = require('./src/config');
 
 const start = async () => {
-  if (process.env.NODE_ENV === 'production' && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
-    throw new Error('Set SESSION_SECRET to a random value of at least 32 characters in production.');
-  }
-  if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL to a PostgreSQL connection string.');
+  const problem = checkEnv();
+  if (problem) throw new Error(problem);
 
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  // A connection attempt gives up after 5 s instead of hanging the request.
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 });
+  // When the database drops an idle connection, pg emits 'error' on the pool; without a
+  // listener Node treats it as unhandled and the whole process exits. Log it and keep serving:
+  // the next query reconnects, and /health reports 503 until the database is back.
+  pool.on('error', (error) => console.error('Database connection lost:', error.message));
   await migrate(pool);
 
   const app = createApp({
     pool,
-    sessionSecret: process.env.SESSION_SECRET ?? 'development-only-secret-change-before-deploy',
+    sessionSecret: process.env.SESSION_SECRET,
     publicBaseUrl: process.env.PUBLIC_BASE_URL ?? 'http://localhost:3000',
     staticDir: process.env.NODE_ENV === 'production' ? 'dist' : undefined,
   });
@@ -36,6 +40,6 @@ const start = async () => {
 };
 
 start().catch((error) => {
-  console.error('Could not start Study Groups:', error.message);
+  console.error(error.message);
   process.exitCode = 1;
 });
