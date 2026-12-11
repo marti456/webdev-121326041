@@ -45,6 +45,13 @@ One entry per agent session, newest at the bottom. Be honest: what went wrong is
 - Went wrong: The CI used the built-in strict service gate and initially reported 88.10% lines and 67.39% branches.
 - Changed by hand: Reproduced the CI gate locally, added branch-focused tests, and flattened nested input normalization ternaries for clear branch coverage.
 
+## 2026-12-11 · Exercise 5 peer review and defence
+- Goal: Review the assigned partner project, document findings in REVIEW.md and complete DEFENSE.md.
+- Delegated: Used a security-review agent for the peer repo, then performed a manual Docker, HTTP authorization, MCP, model and UI pass.
+- Checkpoints: Partner commit 3eaee0d was cloned and reviewed; partner tests passed 86/86; the Docker app and a temporary Postgres instance were started locally for HTTP checks. Exercise 5 structural self-check reached 14/16.
+- Went wrong: The partner Docker image exited with source-file permission errors under the `node` user. The remaining structural checks require partner findings for this project and test(Rn)/fix(Rn) commits, neither of which was available during this session.
+- Changed by hand: Added evidence-based findings to REVIEW.md and populated DEFENSE.md with project decisions and known gaps. No partner or application code was changed.
+
 <!-- Copy this block for each session:
 
 ## YYYY-MM-DD · <short title>
