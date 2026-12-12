@@ -190,3 +190,12 @@ test('R8 a sign-in for an unknown email still runs one password check, so timing
     (error) => error.status === 401);
   assert.equal(checks, 1);
 });
+
+test('R14 every response carries the basic security headers', async () => {
+  const response = await request(app).get('/health').expect(200);
+  assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  assert.equal(response.headers['x-frame-options'], 'DENY');
+  assert.equal(response.headers['referrer-policy'], 'no-referrer');
+  assert.match(response.headers['content-security-policy'], /default-src 'self'/);
+  assert.match(response.headers['content-security-policy'], /frame-ancestors 'none'/);
+});
