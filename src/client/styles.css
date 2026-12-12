@@ -54,7 +54,7 @@ h2 { margin-bottom: 0; font-size: clamp(1.7rem, 3vw, 2.25rem); letter-spacing: -
 .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0.8rem; align-items: end; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 label { display: grid; gap: 0.45rem; color: #42534e; font-size: 0.78rem; font-weight: 700; }
 input { width: 100%; min-width: 0; height: 44px; padding: 0 0.75rem; border: 1px solid #d5ded9; border-radius: 0.65rem; background: #fff; color: var(--ink); font-size: 0.86rem; }
-input::placeholder { color: #95a19d; }
+input::placeholder { color: #5d6965; }
 .filter-actions { display: flex; align-items: center; gap: 0.6rem; }
 .button { min-height: 44px; padding: 0.65rem 1rem; border: 0; border-radius: 0.65rem; font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
 .button-dark { background: var(--ink); color: #fff; }
