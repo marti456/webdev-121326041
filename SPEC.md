@@ -29,6 +29,7 @@ Study groups for students to discover or organize sessions around a course and t
      Name three things or the check fails: the input it receives, the output it produces,
      and what happens when the model is slow, rate-limited or wrong. -->
 - Model: Google Gemini `gemini-3.1-flash-lite` (named once, in `src/providers/gemini.js`), configured with `GEMINI_API_KEY`. The first choice, `gemini-2.5-flash`, was retired for new API keys and answers 404.
+- Why this model: it answers in under a second, costs about $0.0001 per request and has a free tier. The larger `gemini-3.8-flash` took 13 s or timed out against the 5 s limit, and the first choice `gemini-2.5-flash` was retired for new keys.
 - Input: The student's selected course and topics, plus IDs and public course/topic/time summaries for currently open groups.
 - Output: An ordered list of existing group IDs with a short reason each may fit the selected topics.
 - When it fails: Apply a five-second timeout. On timeout, rate limit or invalid output, discard the model response and show deterministic course/topic matches with a clear fallback notice; group discovery remains usable.
@@ -36,8 +37,8 @@ Study groups for students to discover or organize sessions around a course and t
 ## Auth
 <!-- Local sign-in plus at least one provider. Say how an account signing in both ways stays one account. -->
 - Local: Sign in with email and password; store passwords using Argon2id hashes, never plaintext.
-- Provider: Google sign-in using OAuth/OIDC.
-- Linking: A user must already be signed in and explicitly start linking Google from account settings. Verify the OAuth state and nonce, do not merge accounts based only on matching email, and reject a Google identity already linked to another account.
+- Provider: Google sign-in and sign-up with OAuth/OIDC (authorization code flow with PKCE S256, `state` and `nonce`, `id_token` checked for audience, issuer and expiry). A signed-in student can also link Google from the account panel.
+- Linking: One person is one account, whichever way they sign in. A Google sign-in whose address Google marks as verified and that matches an existing account links Google to that account and signs in as it; an address Google has not verified is never linked and never creates an account; a Google account already linked to another account is refused. A person who signs up with Google has no password. Explicit linking from the account panel needs a signed-in student and never merges accounts.
 
 ## MCP tools
 <!-- At least three tools your own MCP server exposes over this project's data.
@@ -94,6 +95,12 @@ remain Exercise 1-only, while project tools cannot bypass services or write SQL 
 - [AC-14] A visitor whose course and topic filters match no open group sees an empty-state message and a way to change filters, and browsing adds no database rows.
 - [AC-15] A visitor who registers with a valid new email and password receives a signed-in session, and the database stores an Argon2id hash rather than the submitted password.
 
+### Slice 4: sign in with Google
+- [AC-19] A visitor who signs in with Google using an address Google has verified gets an account with no password and is signed in; signing in again with the same Google account returns to the same account.
+- [AC-20] A student who has an email and password account and signs in with Google using the same verified address lands in the same account (no second account) and can still sign in with the password.
+- [AC-21] An address Google has not verified is refused with a readable sentence: no account is created and no existing account is linked.
+- [AC-22] The Google callback refuses a forged `state`, a wrong `nonce`, a token for another app, a foreign issuer or an expired token; the sign-in request carries a PKCE S256 challenge and the code exchange sends the matching verifier.
+
 ### Slice 3: join and leave study groups
 - [AC-16] A signed-in student joining an open group appears in its membership once, and repeating the join does not add a duplicate membership.
 - [AC-17] A student attempting to join a full group receives a readable full message with 409 status, and no membership row is added.
@@ -106,7 +113,7 @@ remain Exercise 1-only, while project tools cannot bypass services or write SQL 
 | AC-1 | `AC-1 public group search filters by course and returns seats and meeting time` |
 | AC-2 | `AC-2 no matching groups return an empty result without creating records` |
 | AC-3 | `AC-3 registering a student stores an Argon2id password hash` |
-| AC-4 | `AC-4 explicitly linking a Google identity does not merge accounts and rejects a duplicate identity` |
+| AC-4 | `AC-4 explicitly linking a Google identity does not merge accounts and rejects a duplicate identity` and `AC-4 over HTTP only a signed-in student can start linking, and linking never merges accounts` |
 | AC-5 | `AC-5 creating a valid group stores its owner and discovery fields` |
 | AC-6 | `AC-6 owner can edit and cancel; another student gets 403 and data remains unchanged` |
 | AC-7 | `AC-7 joining an open group appears once and repeats do not duplicate membership` |
@@ -121,6 +128,10 @@ remain Exercise 1-only, while project tools cannot bypass services or write SQL 
 | AC-16 | `AC-16 joining an open group is idempotent` |
 | AC-17 | `AC-17 joining a full group is refused with 409` |
 | AC-18 | `AC-18 leaving removes membership and returns an available seat` |
+| AC-19 | `AC-19 a visitor signs up with a verified Google address and gets one account without a password` |
+| AC-20 | `AC-20 a student with a password who signs in with Google by the same verified email is still one account` |
+| AC-21 | `AC-21 an email Google has not verified is never linked to an account or used to create one` |
+| AC-22 | `AC-22 the Google callback refuses a forged state, a replayed nonce, another app and a stale or foreign token` |
 
 ## Spec vs result
 <!-- After the agent builds the slice: which criteria passed, which it missed or reinterpreted, and what you changed in this spec because of it. -->
@@ -130,3 +141,4 @@ remain Exercise 1-only, while project tools cannot bypass services or write SQL 
 - Exercise 3 result: AC-4 to AC-12 and AC-16 to AC-18 are implemented or tested through the shared service/data/MCP layers. AC-4 uses a state/nonce-checked Google OAuth/OIDC linking flow. AC-5 to AC-6 provide create/edit/cancel owner rules, AC-7 to AC-9 enforce idempotent membership and capacity, AC-10 to AC-11 validate Gemini or fall back deterministically, and AC-12 proves the MCP tools reuse application services.
 - Exercise 5 result: the partner's review (REVIEW.md, R1 to R14) changed the spec. The MCP tools no longer accept a `studentId`; they act as the student in `MCP_TOKEN` (R2). Seats are taken in a transaction and checked by the database, so capacity holds under simultaneous joins (R1). Capacity cannot drop below the current members (R3). A group whose meeting has passed is not listed and cannot be joined (R4). Sign-in and sign-up are limited to 10 attempts per address in 15 minutes (R5). Not changed: R12 (anonymous requests create session rows) stays a known gap.
 - Model change after deploy: on the live site the suggestions fell back to plain matching, because Google had retired `gemini-2.5-flash` for new keys. The model is now `gemini-3.1-flash-lite` (about 1 s per call in a direct test), and a failed model call is logged with its reason.
+- Google sign-in (13.12.2026): the first version only linked Google to a signed-in account, which does not meet the course requirement to sign in with a provider. Added sign-in and sign-up with Google (AC-19 to AC-22): one flow for sign-in and linking, PKCE, state, nonce, one account per person, linking by email only when Google says the address is verified, and a nullable password for Google-only accounts (migration 004). The redirect address is `<public address>/api/auth/google/callback`. It was tested with a fake Google and in a browser; it has not been run against the real Google until the client id and secret are set.

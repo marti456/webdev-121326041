@@ -145,8 +145,8 @@ test('AC-22 the Google callback refuses a forged state, a replayed nonce, anothe
 });
 
 test('AC-22 the start of the flow sends PKCE S256 and the code exchange carries the matching verifier', async () => {
-  await assert.rejects(authService.startGoogleAuth({ mode: 'signin', clientId: '', redirectUri: REDIRECT }), refused(503));
-  await assert.rejects(authService.startGoogleAuth({ mode: 'link', clientId: 'client-id', redirectUri: REDIRECT }), refused(401));
+  assert.throws(() => authService.startGoogleAuth({ mode: 'signin', clientId: '', redirectUri: REDIRECT }), refused(503));
+  assert.throws(() => authService.startGoogleAuth({ mode: 'link', clientId: 'client-id', redirectUri: REDIRECT }), refused(401));
 
   const started = authService.startGoogleAuth({ mode: 'signin', clientId: 'client-id', redirectUri: REDIRECT });
   const url = new URL(started.url);

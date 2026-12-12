@@ -215,7 +215,11 @@ const luminance = (hex) => {
 
 test('R9 placeholder text has at least 4.5:1 contrast on the white input background', () => {
   const css = readFileSync(join(__dirname, '..', 'src', 'client', 'styles.css'), 'utf8');
-  const color = css.match(/input::placeholder\s*{\s*color:\s*(#[0-9a-fA-F]{6})/)[1];
+  // The colour may be a design token such as var(--placeholder): read its value from :root.
+  const written = css.match(/input::placeholder\s*{\s*color:\s*(#[0-9a-fA-F]{6}|var\(--[a-z0-9-]+\))/)[1];
+  const color = written.startsWith('var(')
+    ? css.match(new RegExp(`${written.slice(4, -1)}:\\s*(#[0-9a-fA-F]{6})`))[1]
+    : written;
   const ratio = (luminance('#ffffff') + 0.05) / (luminance(color) + 0.05);
   assert.ok(ratio >= 4.5, `placeholder ${color} has contrast ${ratio.toFixed(2)}:1`);
 });
@@ -253,7 +257,11 @@ test('R6 provider calls live in src/providers, and the Google trust rules in the
   await addUser('r6-user');
   const expected = { state: 'right-state', nonce: 'right-nonce' };
   const config = { clientId: 'r6-client', clientSecret: 'r6-secret', redirectUri: 'http://localhost:3000/cb' };
-  const good = { aud: 'r6-client', nonce: 'right-nonce', sub: 'r6-subject', email: 'r6@example.edu' };
+  // A real tokeninfo answer also carries the issuer and the expiry; the fake now does too.
+  const good = {
+    aud: 'r6-client', nonce: 'right-nonce', sub: 'r6-subject', email: 'r6@example.edu',
+    iss: 'https://accounts.google.com', exp: String(Math.floor(Date.now() / 1000) + 3600),
+  };
   const google = (identity) => ({ exchangeCode: async () => ({ id_token: 'token' }), fetchIdentity: async () => identity });
   const link = (input, identity = good) => authService.completeGoogleLink(pool, 'r6-user', { ...config, expected, state: 'right-state', code: 'code', ...input }, google(identity));
 

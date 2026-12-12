@@ -54,6 +54,7 @@ const MIGRATIONS = [
   '001_initial_schema.sql',
   '002_google_identities.sql',
   '003_seats_taken.sql',
+  '004_google_signin.sql',
 ];
 
 // The names already applied. The first start creates the table; if the database is down,

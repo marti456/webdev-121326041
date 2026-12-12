@@ -51,6 +51,9 @@ function App() {
   const [suggestions, setSuggestions] = useState({ state: 'idle' });
   const [myGroups, setMyGroups] = useState({ state: 'idle', items: [] });
   const [mcpToken, setMcpToken] = useState('');
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [googleStarting, setGoogleStarting] = useState(false);
 
   const loadGroups = async (filters = { course, topic }) => {
     setLoadingGroups(true);
@@ -86,6 +89,17 @@ function App() {
     request('/api/auth/me')
       .then(({ user: currentUser }) => setUser(currentUser))
       .catch((requestError) => setError(requestError.message));
+    request('/api/auth/config')
+      .then((config) => setGoogleEnabled(config.googleEnabled))
+      .catch(() => setGoogleEnabled(false));
+
+    // Google sends the student back to /?google=... or /?auth_error=...: say what happened,
+    // then clean the address so a reload does not repeat the message.
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('auth_error')) setAuthError(params.get('auth_error'));
+    if (params.get('google') === 'signed_in') setNotice('You are signed in with Google.');
+    if (params.get('google') === 'linked') setNotice('Your Google account is linked.');
+    if (params.has('auth_error') || params.has('google')) window.history.replaceState(null, '', window.location.pathname);
   }, []);
 
   // Signing in or out changes what the lists show: joined and owned flags, and My groups.
@@ -104,6 +118,7 @@ function App() {
     event.preventDefault();
     setLoadingAuth(true);
     setError('');
+    setAuthError('');
     setNotice('');
     try {
       const path = isRegistering ? '/api/auth/register' : '/api/auth/login';
@@ -256,16 +271,22 @@ function App() {
     }
   };
 
-  const linkGoogle = async () => {
+  // Sends the student to Google. mode "signin" signs in or signs up; "link" attaches Google to
+  // the account they are already signed in to.
+  const startGoogle = async (mode) => {
     setError('');
+    setAuthError('');
+    setGoogleStarting(true);
     try {
-      const result = await request('/api/auth/google/link/start', {
+      const result = await request('/api/auth/google/start', {
         method: 'POST',
         headers: { 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({ mode }),
       });
       window.location.assign(result.url);
     } catch (requestError) {
       setError(requestError.message);
+      setGoogleStarting(false);
     }
   };
 
@@ -365,6 +386,7 @@ function App() {
             </form>}
           </>}
 
+          {authError && <p className="feedback error" role="alert">{authError}</p>}
           {error && <p className="feedback error" role="alert">{error}</p>}
           {notice && <p className="feedback success" role="status">{notice}</p>}
           <GroupResults
@@ -404,7 +426,9 @@ function App() {
                   </ul>
                 )}
 
-                <button className="button button-outline full-width" type="button" onClick={linkGoogle}>Link Google account</button>
+                {googleEnabled && <button className="button button-outline full-width" type="button" onClick={() => startGoogle('link')} disabled={googleStarting}>
+                  {googleStarting ? 'Opening Google…' : 'Link Google account'}
+                </button>}
                 <button className="button button-outline full-width" type="button" onClick={createMcpToken}>Create MCP token</button>
                 {mcpToken && <label className="token-box">
                   Your MCP token. Put it in MCP_TOKEN and keep it like a password.
@@ -422,6 +446,12 @@ function App() {
                     {loadingAuth ? 'Please wait…' : isRegistering ? 'Create account' : 'Sign in'}
                   </button>
                 </form>
+                {googleEnabled && <>
+                  <p className="auth-divider"><span>or</span></p>
+                  <button className="button button-outline full-width google-button" type="button" onClick={() => startGoogle('signin')} disabled={googleStarting || !csrfToken}>
+                    {googleStarting ? 'Opening Google…' : 'Continue with Google'}
+                  </button>
+                </>}
                 <p className="switch-auth">
                   {isRegistering ? 'Already have an account?' : 'New to Study Groups?'}
                   <button className="text-button" onClick={() => setIsRegistering(!isRegistering)}>{isRegistering ? 'Sign in' : 'Create account'}</button>

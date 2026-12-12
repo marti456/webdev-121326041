@@ -17,6 +17,7 @@ See `SPEC.md` for goals, non-goals and acceptance criteria.
 ## Conventions
 <!-- Folder layout, naming, where business rules live, how errors are returned to the client. -->
 - Keep HTTP routes in `src/http/`, business rules in `src/services/`, SQL in `src/data/`, and schema setup in `migrations/`.
+- Sign-in (password and Google) is in `src/services/auth.js`: one person is one account; a Google address is linked to an existing account only when Google says it is verified; a Google-only account has no password hash.
 - Keep MCP protocol handling in `mcp-server/server.js` and course data in `mcp-server/lectures.json`. Stdout is protocol-only; send diagnostics to stderr.
 
 ## Layers
@@ -32,8 +33,8 @@ that talks to the database directly is a second, unguarded way into your data: n
 
 ## The model feature
 <!-- Provider, env var, and the call site. -->
-- The provider is named in exactly one file:
-- The key comes from an environment variable and is never committed or logged.
+- The provider is named in exactly one file: `src/providers/gemini.js` (Google Gemini; the model name is the constant `MODEL`). The Google sign-in calls are in `src/providers/google.js` and nowhere else.
+- The key comes from the environment variable `GEMINI_API_KEY` and is never committed or logged.
 - Every call has a timeout and a deterministic fallback, so the app still works when the provider is down or rate-limited.
 - The model's output is re-checked against real data before anything is saved or shown.
 - Tests never call the provider: they pass in a fake client.
@@ -42,7 +43,7 @@ that talks to the database directly is a second, unguarded way into your data: n
 <!-- Where it lives and how it authenticates. -->
 - Lives in `mcp-server/`, grew out of Exercise 1.
 - Every tool calls a service function; none touches the data layer or the database directly.
-- It carries a user, and enforces exactly the same authorization rules as the HTTP API.
+- It carries a user, and enforces exactly the same authorization rules as the HTTP API. The user is the student in `MCP_TOKEN` (signed with `SESSION_SECRET`), never a tool argument.
 - Adding a tool means adding a row to the table in `SPEC.md` too.
 
 ## Tests and coverage

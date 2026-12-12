@@ -9,11 +9,14 @@ const authService = require('../services/auth');
 const studyGroupService = require('../services/study-groups');
 const recommendationService = require('../services/recommendations');
 const { createRateLimiter } = require('../services/rate-limit');
+const googleProvider = require('../providers/google');
 
 const COOKIE_NAME = 'study_groups.sid';
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 
-const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://localhost:3000', staticDir }) => {
+const createApp = ({
+  pool, sessionStore, sessionSecret, publicBaseUrl = 'http://localhost:3000', staticDir, google = googleProvider,
+}) => {
   if (!pool) throw new Error('A PostgreSQL pool is required.');
   if (!sessionSecret || sessionSecret.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters.');
 
@@ -116,35 +119,50 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
     if (!req.session.user) throw new AppError(401, 'Sign in to create an MCP token.');
     res.status(201).json({ token: authService.issueMcpToken(req.session.user.id, sessionSecret) });
   });
-  app.post('/api/auth/google/link/start', requireCsrf, (req, res) => {
-    if (!req.session.user) throw new AppError(401, 'Sign in to link Google.');
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (!clientId) throw new AppError(503, 'Google sign-in is not configured.');
-    const state = crypto.randomBytes(32).toString('hex');
-    const nonce = crypto.randomBytes(32).toString('hex');
-    req.session.googleLink = { state, nonce };
-    const redirectUri = `${publicBaseUrl}/api/auth/google/link/callback`;
-    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    url.searchParams.set('client_id', clientId);
-    url.searchParams.set('redirect_uri', redirectUri);
-    url.searchParams.set('response_type', 'code');
-    url.searchParams.set('scope', 'openid email');
-    url.searchParams.set('state', state);
-    url.searchParams.set('nonce', nonce);
-    res.json({ url: url.toString() });
+  // Sign in with Google (and linking Google to a signed-in account). Google sends the student back
+  // to /api/auth/google/callback: that exact address must be registered in the Google client.
+  const googleRedirectUri = `${publicBaseUrl}/api/auth/google/callback`;
+  app.get('/api/auth/config', (_req, res) => {
+    res.json({ googleEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) });
   });
-  app.get('/api/auth/google/link/callback', asyncRoute(async (req, res) => {
-    if (!req.session.user) throw new AppError(401, 'Sign in to link Google.');
-    await authService.completeGoogleLink(pool, req.session.user.id, {
-      state: req.query.state,
-      code: req.query.code,
-      expected: req.session.googleLink,
+  app.post('/api/auth/google/start', requireCsrf, (req, res) => {
+    const { url, expected } = authService.startGoogleAuth({
+      mode: req.body?.mode,
+      userId: req.session.user?.id,
       clientId: process.env.GOOGLE_CLIENT_ID,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-      redirectUri: `${publicBaseUrl}/api/auth/google/link/callback`,
-    });
-    delete req.session.googleLink;
-    res.redirect('/');
+      redirectUri: googleRedirectUri,
+    }, google);
+    req.session.googleAuth = expected;
+    res.json({ url });
+  });
+  app.get('/api/auth/google/callback', asyncRoute(async (req, res) => {
+    const expected = req.session.googleAuth;
+    delete req.session.googleAuth; // single use, also when the attempt fails
+    // The student's browser is on this address, so every outcome is a redirect to the page:
+    // success says what happened, failure carries one readable sentence.
+    const backToPage = (query) => res.redirect(`/?${query}`);
+    try {
+      if (typeof req.query.error === 'string') throw new AppError(400, 'Google sign-in was cancelled.');
+      const input = {
+        state: req.query.state,
+        code: req.query.code,
+        expected,
+        clientId: process.env.GOOGLE_CLIENT_ID,
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+        redirectUri: googleRedirectUri,
+      };
+      if (expected?.mode === 'link') {
+        await authService.completeGoogleLink(pool, req.session.user?.id, input, google);
+        return backToPage('google=linked');
+      }
+      const { user } = await authService.signInWithGoogle(pool, input, google);
+      await rotateSession(req, user);
+      return backToPage('google=signed_in');
+    } catch (error) {
+      if (error instanceof AppError) return backToPage(`auth_error=${encodeURIComponent(error.message)}`);
+      console.error('Google sign-in failed:', error.message);
+      return backToPage(`auth_error=${encodeURIComponent('Google sign-in failed. Try again.')}`);
+    }
   }));
   app.get('/api/groups', asyncRoute(async (req, res) => {
     const groups = await studyGroupService.search(pool, {
