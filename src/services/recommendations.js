@@ -35,6 +35,14 @@ const readJson = (text) => {
   return JSON.parse(String(text).slice(start, end + 1));
 };
 
+// A short code for why the model was not used, safe to show: it never holds the key or the prompt.
+const fallbackReasonOf = (error) => {
+  if (/not configured/i.test(error.message)) return 'not_configured';
+  if (error.name === 'TimeoutError' || error.name === 'AbortError') return 'timeout';
+  const status = /^Gemini returned (\d{3})$/.exec(error.message);
+  return status ? `provider_${status[1]}` : 'invalid_output';
+};
+
 const recommend = async (pool, course, topics, client = geminiClient) => {
   if (typeof course !== 'string' || course.trim().length === 0) {
     throw new AppError(400, 'Choose a course for recommendations.');
@@ -82,6 +90,7 @@ Groups: ${JSON.stringify(publicGroups)}. Return JSON as {"recommendations":[{"id
     return {
       recommendations: withDetails(deterministicMatches(publicGroups, [course, ...normalizedTopics]), publicGroups),
       fallback: true,
+      fallbackReason: fallbackReasonOf(error),
     };
   }
 };
