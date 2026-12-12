@@ -66,7 +66,9 @@ Groups: ${JSON.stringify(publicGroups)}. Return JSON as {"recommendations":[{"id
       recommendations: withDetails(recommendations, publicGroups),
       fallback: false,
     };
-  } catch {
+  } catch (error) {
+    // The reason only: no prompt, no key. Without this a retired model looks like "Gemini is busy".
+    console.error('Gemini recommendation failed, using fallback:', error.message);
     return {
       recommendations: withDetails(deterministicMatches(publicGroups, [course, ...normalizedTopics]), publicGroups),
       fallback: true,

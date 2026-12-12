@@ -28,7 +28,7 @@ Study groups for students to discover or organize sessions around a course and t
 <!-- Which model, which modality, and what it does for a user.
      Name three things or the check fails: the input it receives, the output it produces,
      and what happens when the model is slow, rate-limited or wrong. -->
-- Model: Google Gemini `gemini-2.5-flash`, configured with `GEMINI_API_KEY`.
+- Model: Google Gemini `gemini-3.1-flash-lite` (named once, in `src/providers/gemini.js`), configured with `GEMINI_API_KEY`. The first choice, `gemini-2.5-flash`, was retired for new API keys and answers 404.
 - Input: The student's selected course and topics, plus IDs and public course/topic/time summaries for currently open groups.
 - Output: An ordered list of existing group IDs with a short reason each may fit the selected topics.
 - When it fails: Apply a five-second timeout. On timeout, rate limit or invalid output, discard the model response and show deterministic course/topic matches with a clear fallback notice; group discovery remains usable.
@@ -129,3 +129,4 @@ remain Exercise 1-only, while project tools cannot bypass services or write SQL 
 - Changed: added AC-13 to AC-15 to make the previously empty slice scope directly checkable, and documented their tests in Traceability.
 - Exercise 3 result: AC-4 to AC-12 and AC-16 to AC-18 are implemented or tested through the shared service/data/MCP layers. AC-4 uses a state/nonce-checked Google OAuth/OIDC linking flow. AC-5 to AC-6 provide create/edit/cancel owner rules, AC-7 to AC-9 enforce idempotent membership and capacity, AC-10 to AC-11 validate Gemini or fall back deterministically, and AC-12 proves the MCP tools reuse application services.
 - Exercise 5 result: the partner's review (REVIEW.md, R1 to R14) changed the spec. The MCP tools no longer accept a `studentId`; they act as the student in `MCP_TOKEN` (R2). Seats are taken in a transaction and checked by the database, so capacity holds under simultaneous joins (R1). Capacity cannot drop below the current members (R3). A group whose meeting has passed is not listed and cannot be joined (R4). Sign-in and sign-up are limited to 10 attempts per address in 15 minutes (R5). Not changed: R12 (anonymous requests create session rows) stays a known gap.
+- Model change after deploy: on the live site the suggestions fell back to plain matching, because Google had retired `gemini-2.5-flash` for new keys. The model is now `gemini-3.1-flash-lite` (about 1 s per call in a direct test), and a failed model call is logged with its reason.
