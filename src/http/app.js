@@ -24,6 +24,18 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
   const signupLimiter = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 });
   const PgStore = connectPgSimple(session);
   app.disable('x-powered-by');
+  // R14: the page loads only its own scripts and Google Fonts, cannot be framed, and sends
+  // no referrer to other sites. Helmet would do the same; four headers do not need a dependency.
+  app.use((_req, res, next) => {
+    res.set({
+      'Content-Security-Policy': "default-src 'self'; style-src 'self' https://fonts.googleapis.com; "
+        + "font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'",
+      'X-Frame-Options': 'DENY',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    });
+    next();
+  });
   if (publicBaseUrl.startsWith('https://')) app.set('trust proxy', 1);
   app.use(express.json({ limit: '16kb' }));
   app.use(session({
