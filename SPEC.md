@@ -46,8 +46,10 @@ Study groups for students to discover or organize sessions around a course and t
 | Tool | What it does | Who may call it |
 | --- | --- | --- |
 | `search_study_groups` | Search open study groups by course, topic or meeting time; returns matching group IDs and public summaries. | Anyone; uses the same public search service as the UI. |
-| `get_study_group` | Return one group's course, topic, meeting time and available seats. | Signed-in students; follows the same visibility rules as the API. |
-| `list_my_study_groups` | List the groups the signed-in student owns or has joined. | The authenticated student only; uses the same service as the UI. |
+| `get_study_group` | Return one group's course, topic, meeting time and available seats. | The student in `MCP_TOKEN`; the same service as `GET /api/groups/:id`. |
+| `list_my_study_groups` | List the open groups the signed-in student has joined. | The student in `MCP_TOKEN` only; the same service as `GET /api/me/groups`. |
+
+The MCP server carries one user: a token issued by `POST /api/auth/mcp-token` (HMAC of the user id with `SESSION_SECRET`) goes into `MCP_TOKEN`. Tools take no user id argument.
 
 ## UI
 Use React/Vite for the frontend, a Node/Express API and PostgreSQL. Screens: sign-in/sign-up, public group discovery and filters, group details, create/edit group, and My Groups with Gemini recommendations. Follow the responsive, keyboard and loading/empty/error/success-state checklist in `docs/UI.md`.
@@ -126,3 +128,4 @@ remain Exercise 1-only, while project tools cannot bypass services or write SQL 
 - Missed or reinterpreted: the slice implements local registration and session sign-in plus public discovery; Google, model recommendations, membership and group management remain outside this slice as scoped.
 - Changed: added AC-13 to AC-15 to make the previously empty slice scope directly checkable, and documented their tests in Traceability.
 - Exercise 3 result: AC-4 to AC-12 and AC-16 to AC-18 are implemented or tested through the shared service/data/MCP layers. AC-4 uses a state/nonce-checked Google OAuth/OIDC linking flow. AC-5 to AC-6 provide create/edit/cancel owner rules, AC-7 to AC-9 enforce idempotent membership and capacity, AC-10 to AC-11 validate Gemini or fall back deterministically, and AC-12 proves the MCP tools reuse application services.
+- Exercise 5 result: the partner's review (REVIEW.md, R1 to R14) changed the spec. The MCP tools no longer accept a `studentId`; they act as the student in `MCP_TOKEN` (R2). Seats are taken in a transaction and checked by the database, so capacity holds under simultaneous joins (R1). Capacity cannot drop below the current members (R3). A group whose meeting has passed is not listed and cannot be joined (R4). Sign-in and sign-up are limited to 10 attempts per address in 15 minutes (R5). Not changed: R12 (anonymous requests create session rows) stays a known gap.

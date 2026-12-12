@@ -52,6 +52,22 @@ One entry per agent session, newest at the bottom. Be honest: what went wrong is
 - Went wrong: The partner Docker image exited with source-file permission errors under the `node` user. The remaining structural checks require partner findings for this project and test(Rn)/fix(Rn) commits, neither of which was available during this session.
 - Changed by hand: Added evidence-based findings to REVIEW.md and populated DEFENSE.md with project decisions and known gaps. No partner or application code was changed.
 
+## 2026-12-12 · Exercise 4 preparation and Exercise 5 part B
+- Goal: Get the app ready to deploy on Render with Neon, and answer the partner's review (R1 to R14) with test-first commits.
+- Delegated: Claude Code in VS Code did the work on a branch, `exercise-4-5`. For every confirmed finding it committed a failing `test(Rn)` first and the `fix(Rn)` after it, and ran `npm test` and the coverage gate before each fix. It built and ran the production image against a local PostgreSQL 17 in Docker and drove the UI in Edge with a script.
+- Checkpoints: `npm test` 64 passed; service coverage 100%; `node checks/ex5.mjs` 16/16; MCP conformance 12/12; six simultaneous joins on a 2-seat group against real PostgreSQL gave two 200s, four 409s and two memberships; the image restarted on the same data with the session still valid.
+- Went wrong: (1) The agent reported "coverage 100%" while running `npm run coverage` on Windows. The script used single quotes, which cmd passes literally, so it measured every file instead of only `src/services`. CI measured the right set and failed at 99.44% branch coverage on `fix(R2)` and `fix(R5)`. The script now uses double quotes and the missing branch tests were added; the threshold was not changed. (2) The agent said earlier that the app answers 503 when the database is down; only `/health` does, while `/api/groups` answers 500. (3) The first `test(R6)` also matched `fonts.googleapis.com` in the CSP header added for R14, so it was narrowed in a second commit. (4) `test(R13)` was committed after the fix for R2 that already covered it, so it was green on arrival and is not evidence of test-first.
+- Changed by hand: not yet reviewed line by line by me. Before the defence I must read the diffs of `fix(R1)` (transaction), `fix(R2)` (MCP token) and `fix(R5)` (rate limiter) and be able to explain them.
+
+## What the agent did without being asked (Exercise 3 and 5 section)
+- Added `render.yaml` and made `server.js` fall back to `RENDER_EXTERNAL_URL` for the public address.
+- Replaced running every migration on each start with a `schema_migrations` table, and added migration `003_seats_taken.sql`.
+- Created `src/providers/gemini.js`, `src/providers/google.js` and `src/services/rate-limit.js`, and moved code between layers for R6.
+- Added routes `GET /api/me/groups`, `GET /api/groups/:id` and `POST /api/auth/mcp-token`, and a UI for suggestions, My groups, edit/cancel and the MCP token.
+- Changed one test fixture: the AC-16 group met at `NOW()`, which the new rule for past meetings rejects, so it now meets at `NOW() + 1 day`. No assertion was changed.
+- Added a `docs/ui/` folder of screenshots and rewrote `docs/UI.md`.
+- No dependency was added or removed.
+
 <!-- Copy this block for each session:
 
 ## YYYY-MM-DD · <short title>

@@ -131,3 +131,7 @@ footer span:first-child { color: var(--ink); font-weight: 700; }
 .token-box input { font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; }
 .account-panel h3, .create-form h3 { margin: var(--space-3) 0 var(--space-1); font-size: 1rem; }
 .account-panel .button { margin-top: var(--space-1); }
+
+/* Touch targets of at least 44px (docs/UI.md) */
+.text-button { display: inline-flex; align-items: center; min-height: 44px; }
+.brand { min-height: 44px; }
