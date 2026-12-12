@@ -2,7 +2,11 @@ const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Pool } = require('pg');
+// Quiet: stdout is protocol-only, and dotenv would otherwise print a banner there.
+require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true });
 const studyGroupService = require('../src/services/study-groups');
+const authService = require('../src/services/auth');
+const { AppError } = require('../src/errors');
 
 // The lectures, read once when the server starts.
 const lectures = JSON.parse(fs.readFileSync(path.join(__dirname, 'lectures.json'), 'utf8'));
@@ -44,7 +48,8 @@ const tools = [
   },
   {
     name: 'search_study_groups',
-    description: 'Search open study groups by course or topic using the same public study-group service as the application.',
+    description: 'Search open, upcoming study groups by course or topic using the same public study-group service as the application. ' +
+      'With MCP_TOKEN set, each result also says whether you have joined it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -55,26 +60,19 @@ const tools = [
   },
   {
     name: 'get_study_group',
-    description: 'Return public details and available seats for one open study group for an authenticated student.',
+    description: 'Return public details and available seats for one open study group. Acts as the student in MCP_TOKEN.',
     inputSchema: {
       type: 'object',
       properties: {
-        studentId: { type: 'string', description: 'Authenticated student ID' },
-        groupId: { type: 'string', description: 'Study group ID' },
+        groupId: { type: 'string', description: 'Study group ID, from search_study_groups' },
       },
-      required: ['studentId', 'groupId'],
+      required: ['groupId'],
     },
   },
   {
     name: 'list_my_study_groups',
-    description: 'List open study groups owned or joined by the authenticated student using the application membership service.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string', description: 'Authenticated student ID' },
-      },
-      required: ['studentId'],
-    },
+    description: 'List the open study groups the student in MCP_TOKEN has joined, using the application membership service.',
+    inputSchema: { type: 'object', properties: {} },
   },
 ];
 
@@ -88,6 +86,29 @@ let pool;
 const projectPool = () => pool ?? (pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 }));
+// Tests hand in their own database.
+function setPool(testPool) {
+  pool = testPool;
+}
+
+// Who is calling (R2): the student whose signed token is in MCP_TOKEN. Never a tool argument.
+function caller() {
+  return authService.verifyMcpToken(process.env.MCP_TOKEN, process.env.SESSION_SECRET);
+}
+function callerOrNobody() {
+  try {
+    return caller();
+  } catch {
+    return '';
+  }
+}
+
+// A rule the service refused (AppError) is told to the model; anything else stays in the log (R13).
+function serviceFailure(id, name, error) {
+  if (error instanceof AppError) return textResult(id, error.message, true);
+  console.error(name + ' failed:', error.message);
+  return textResult(id, 'The study group service is unavailable. Try again later.', true);
+}
 
 async function callTool(id, name, args) {
   if (name === 'find_lecture') {
@@ -112,27 +133,27 @@ async function callTool(id, name, args) {
   }
   if (name === 'search_study_groups') {
     try {
-      const groups = await studyGroupService.search(projectPool(), args);
+      const filters = { course: args.course, topic: args.topic, studentId: callerOrNobody() };
+      const groups = await studyGroupService.search(projectPool(), filters);
       return textResult(id, JSON.stringify(groups), false);
     } catch (error) {
-      console.error('search_study_groups failed:', error.message);
-      return textResult(id, 'Study group search is unavailable.', true);
+      return serviceFailure(id, name, error);
     }
   }
   if (name === 'get_study_group') {
     try {
-      const group = await studyGroupService.get(projectPool(), args.studentId, args.groupId);
+      const group = await studyGroupService.get(projectPool(), caller(), args.groupId);
       return textResult(id, JSON.stringify(group), false);
     } catch (error) {
-      return textResult(id, error.message, true);
+      return serviceFailure(id, name, error);
     }
   }
   if (name === 'list_my_study_groups') {
     try {
-      const groups = await studyGroupService.listMine(projectPool(), args.studentId);
+      const groups = await studyGroupService.listMine(projectPool(), caller());
       return textResult(id, JSON.stringify(groups), false);
     } catch (error) {
-      return textResult(id, error.message, true);
+      return serviceFailure(id, name, error);
     }
   }
   // A tool we never offered: the message itself is wrong, so it is a protocol error.
@@ -169,27 +190,33 @@ async function handle(msg) {
   return null; // an unknown notification: ignore it
 }
 
-const lines = readline.createInterface({ input: process.stdin });
+module.exports = { handle, setPool };
 
-lines.on('line', async (line) => {
-  // Log to stderr. Never print to stdout: the client reads stdout as protocol.
-  console.error('got: ' + line);
-  if (line.trim() === '') return;
+// Run as a program (npm run mcp), not when a test requires this file.
+if (require.main === module) {
+  const lines = readline.createInterface({ input: process.stdin });
 
-  let msg;
-  try {
-    msg = JSON.parse(line);
-  } catch (err) {
-    send(errorReply(null, -32700, 'Parse error'));
-    return;
-  }
+  lines.on('line', async (line) => {
+    if (line.trim() === '') return;
 
-  try {
-    const reply = await handle(msg);
-    if (reply) send(reply);
-  } catch (err) {
-    // Never crash: report the failure and keep reading.
-    console.error('error: ' + err.stack);
-    if (msg.id !== undefined) send(errorReply(msg.id, -32603, 'Internal error'));
-  }
-});
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch (err) {
+      send(errorReply(null, -32700, 'Parse error'));
+      return;
+    }
+    // Log to stderr, never stdout: the client reads stdout as protocol. The method only:
+    // tool arguments can hold what a user typed, and do not belong in a log.
+    console.error('got: ' + msg.method);
+
+    try {
+      const reply = await handle(msg);
+      if (reply) send(reply);
+    } catch (err) {
+      // Never crash: report the failure and keep reading.
+      console.error('error: ' + err.stack);
+      if (msg.id !== undefined) send(errorReply(msg.id, -32603, 'Internal error'));
+    }
+  });
+}

@@ -1,7 +1,7 @@
 'use strict';
 
 const argon2 = require('argon2');
-const { randomUUID } = require('node:crypto');
+const { createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
 const { AppError } = require('../errors');
 const { createUser, findUserByEmail, findGoogleIdentity, linkGoogleIdentity } = require('../data/users');
 
@@ -66,4 +66,24 @@ const linkGoogle = async (pool, userId, identity) => {
   return { provider: 'google', linked: true };
 };
 
-module.exports = { register, signIn, linkGoogle };
+// MCP token (R2): "<userId>.<HMAC-SHA256 of the id with SESSION_SECRET>". Only the server knows
+// the secret, so a token cannot be forged for another user. Rotating SESSION_SECRET revokes all.
+const mcpSignature = (userId, secret) => createHmac('sha256', secret).update(`mcp:${userId}`).digest('hex');
+
+const issueMcpToken = (userId, secret) => {
+  if (typeof userId !== 'string' || !userId) throw new AppError(401, 'Sign in to create an MCP token.');
+  return `${userId}.${mcpSignature(userId, secret)}`;
+};
+
+const verifyMcpToken = (token, secret) => {
+  const invalid = new AppError(401, 'Set MCP_TOKEN to a token from your account page, and SESSION_SECRET to the app secret.');
+  if (typeof token !== 'string' || typeof secret !== 'string' || !secret) throw invalid;
+  const dot = token.lastIndexOf('.');
+  const userId = token.slice(0, dot);
+  const supplied = Buffer.from(token.slice(dot + 1));
+  const expected = Buffer.from(mcpSignature(userId, secret));
+  if (dot <= 0 || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw invalid;
+  return userId;
+};
+
+module.exports = { register, signIn, linkGoogle, issueMcpToken, verifyMcpToken };

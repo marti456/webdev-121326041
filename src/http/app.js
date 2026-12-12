@@ -94,6 +94,11 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
       return res.status(204).end();
     });
   });
+  // A token the MCP server accepts as this student (R2). Shown once; keep it like a password.
+  app.post('/api/auth/mcp-token', requireCsrf, (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to create an MCP token.');
+    res.status(201).json({ token: authService.issueMcpToken(req.session.user.id, sessionSecret) });
+  });
   app.post('/api/auth/google/link/start', requireCsrf, (req, res) => {
     if (!req.session.user) throw new AppError(401, 'Sign in to link Google.');
     const clientId = process.env.GOOGLE_CLIENT_ID;

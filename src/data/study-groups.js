@@ -12,21 +12,22 @@ const searchOpenGroups = async (pool, filters) => {
     }
   }
 
-  const studentJoin = filters.studentId
-    ? `, EXISTS (
-         SELECT 1 FROM memberships current_membership
-          WHERE current_membership.group_id = g.id
-            AND current_membership.student_id = $${values.length + 1}
-       ) AS is_joined`
-    : '';
-  if (filters.studentId) values.push(filters.studentId);
+  // With a student, a second join tells whether they are in each group (at most one row each).
+  let joined = '';
+  let mineJoin = '';
+  if (filters.studentId) {
+    values.push(filters.studentId);
+    joined = ', COUNT(mine.student_id) > 0 AS is_joined';
+    mineJoin = `LEFT JOIN memberships mine ON mine.group_id = g.id AND mine.student_id = $${values.length}`;
+  }
 
   const { rows } = await pool.query(
     `SELECT g.id, g.course, g.topic, g.public_summary, g.meeting_at,
             g.capacity, COUNT(m.student_id)::INTEGER AS membership_count
-            ${studentJoin}
+            ${joined}
      FROM study_groups g
      LEFT JOIN memberships m ON m.group_id = g.id
+     ${mineJoin}
      WHERE ${conditions.join(' AND ')}
      GROUP BY g.id, g.course, g.topic, g.public_summary, g.meeting_at, g.capacity
      ORDER BY g.meeting_at ASC`,
