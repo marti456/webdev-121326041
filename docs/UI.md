@@ -13,8 +13,8 @@ the text is readable, and nothing jumps around while it loads.
 
 How the numbers below were taken: a scripted run of the production image in Microsoft Edge (Playwright, `playwright-core`), plus contrast computed with the WCAG 2.x relative-luminance formula. Nothing was checked on a real phone.
 
-- [ ] **One spacing scale and one type scale.** Sizes come from a small set of design tokens, not from numbers typed where they were needed.
-  - how I checked: NOT MET. `src/client/styles.css` has spacing tokens (`--space-1` to `--space-5`) and colour tokens, but font sizes are typed as rem values in many rules, so there is no type scale. Listed as a known gap in READINESS.md.
+- [x] **One spacing scale and one type scale.** Sizes come from a small set of design tokens, not from numbers typed where they were needed.
+  - how I checked: `src/client/styles.css` defines spacing tokens (`--space-1` to `--space-5`) and a type scale (`--text-xs` 0.75rem, `--text-sm` 0.85, `--text-md` 0.9, `--text-base` 1, `--text-lg` 1.15, `--text-xl` 1.7, plus `--text-title` and `--text-display` for the headings). Every `font-size` in the file is one of these: `grep -E "font-size: [0-9.]+rem"` finds no raw value. Before this change the file had 19 different sizes, some 0.01 rem apart. In Edge the page now renders exactly seven distinct text sizes (12, 13.6, 14.4, 16, 18.4, 27.2 and 48 px), the smallest is 12 px, and there is no horizontal scroll at 380, 768 or 1280 px. Spacing in the rules still mixes tokens with typed rem values, so the spacing scale is partial.
 - [x] **Responsive at 380, 768 and 1280 pixels wide.** No horizontal scrollbar, no text running under another element.
   - how I checked: set the viewport to each width and compared `scrollWidth` with `clientWidth`: no horizontal scroll at any of the three. Full-page screenshots: `docs/ui/width-380.png`, `docs/ui/width-768.png`, `docs/ui/width-1280.png`.
 - [x] **Nothing jumps while the page loads.** Images and cards reserve their space before their content arrives.

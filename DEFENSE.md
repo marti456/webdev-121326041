@@ -1,47 +1,68 @@
 # Defence notes
 
-<!-- Exercise 5 writes this, before the defence, while the project is fresh.
-     These are your own answers, in your own words. The question bank is on the course
-     site under Resources → The defence. The committee will not ask whether an agent
-     wrote the code; everyone in the room knows it did, and the course required it.
-     It will ask whether the system is yours. -->
+<!-- Чернова, актуализирана на 13.12.2026 след публикуването на сайта. Всички числа и твърдения са
+     проверени (вж. READINESS.md). Прочети всеки ред и го преправи със свои думи: комисията пита
+     дали системата е твоя, а не дали агент е писал кода. Ако не разбираш ред, остави го в
+     последния раздел като нещо, което не можеш да обясниш. -->
 
 ## What it does
-Study Groups е приложение за студенти да откриват учебни срещи по курс и тема, да се записват в отворена група и да управляват собствените си групи. Потребителят регистрира или влиза в профил, филтрира публичното discovery, създава или отменя група като собственик и може да получи Gemini предложения за съществуващи групи.
+Study Groups е уеб приложение, в което студенти намират учебни срещи по предмет и тема, записват се в група и създават свои групи. Всеки може да разглежда отворените групи без профил. След регистрация студентът се записва и напуска група, създава група и като собственик я редактира или отказва, вижда „My groups“ и може да поиска от Gemini предложения за групи.
 
-Демо: public discovery работи без login; след sign-in студентът създава група, join/leave действа capacity и My Groups показва неговите участия. Сменяме курса/темата и показваме empty/loading/error states.
+Демо (около 5 минути, в този ред):
+1. Отварям https://webdev-121326041.onrender.com 2–3 минути по-рано, защото безплатният Render заспива.
+2. Групите се виждат без вход. Филтрирам по „Database“, после по несъществуващ курс и показвам празното състояние.
+3. Регистрирам се (парола поне 12 знака) и записвам в група: местата намаляват и групата се появява в „My groups“. Излизам от групата и местата се връщат.
+4. Създавам група, редактирам я и я отказвам като собственик.
+5. Натискам „Suggest groups“ **един** път (безплатното ниво има лимит и при много заявки връща резервен режим).
+6. Показвам в терминала `curl -i -X POST .../api/groups/x/join` (403 без CSRF токен) и `curl -i .../api/me/groups` (401 без вход).
 
 ## The three files I will open
 
-<!-- Pick them now, not on the day. One should show a rule being enforced,
-     one should show a boundary between layers, one is yours to choose. -->
-
-1. [src/services/study-groups.js](/workspaces/webdev-121326041/src/services/study-groups.js), защото там са owner, capacity, unique membership и group validation правилата.
-2. [src/http/app.js](/workspaces/webdev-121326041/src/http/app.js), защото показва границата HTTP → session/CSRF → service → data и превръща AppError в status code.
-3. [mcp-server/server.js](/workspaces/webdev-121326041/mcp-server/server.js), защото показва втория entry point към същите services и правата на MCP потребителя.
+1. [src/services/study-groups.js](src/services/study-groups.js): тук са правилата. Пълна група → 409, чужда група → 403, минала среща → 409, капацитет под броя на записаните → 409. Не знае нищо за HTTP.
+2. [src/http/app.js](src/http/app.js): границата. Чете заявката, проверява CSRF и вход, вика service и превръща `AppError` в статус код. В същия файл са сесията, бисквитката и заглавията за сигурност.
+3. [mcp-server/server.js](mcp-server/server.js): втората врата към същите правила. Всеки проектен инструмент вика функция от `src/services/study-groups.js` и действа като студента от `MCP_TOKEN`.
 
 ## Decisions I can defend
 
-<!-- One paragraph each: what I chose, what I rejected, and what would change my mind.
-     "The agent chose it" is not an answer. -->
-
-- Stack: избрах React/Vite, Express, PostgreSQL и Node 22. React прави responsive клиент, Express е thin HTTP boundary, а PostgreSQL пази сесии, потребители, групи и memberships. TypeScript не добавих, защото приложението е малко и React е plain JavaScript.
-- Where the rules live: [src/services/study-groups.js](/workspaces/webdev-121326041/src/services/study-groups.js) и [src/services/auth.js](/workspaces/webdev-121326041/src/services/auth.js) държат business rules. Route handlerите не проверяват capacity/owner и data layer-ът е единственото място с SQL.
-- Authentication and authorization: Argon2id hash се създава при signup, session идва от express-session cookie, а всяка state-change има CSRF check. Google linking изисква signed-in user, state и nonce и не merge-ва по email.
-- The model, and why that one: gemini-2.5-flash получава selected course/topics и public open-group summaries. Изходът е списък от existing group IDs и се валидира в [src/services/recommendations.js](/workspaces/webdev-121326041/src/services/recommendations.js). При timeout/rate/invalid response има deterministic fallback.
-- What the MCP server exposes, and what it deliberately does not: expose-ва search_study_groups, get_study_group и list_my_study_groups за същите authorization rules като HTTP. Не добавя tool за SQL или автоматично създаване на групи; всеки tool трябва да мине през service.
-- The database shape: users, study_groups, memberships и sessions са отделни relations. UUID group IDs са уникални, memberships имат composite unique key, а open/full/cancelled статусът се пази явно.
+- Слоеве: маршрутите са в `src/http/`, правилата в `src/services/`, SQL само в `src/data/`, а извикванията към Gemini и Google в `src/providers/`. Така HTTP и MCP стигат до едно и също правило. Ако сменя базата, пипам `src/data/`, `migrations/` и връзката в `server.js`. Едно място, където слоевете не са чисти: маршрутът `/api/auth/google/link/start` сам строи адреса за Google и пази `state` и `nonce` в сесията.
+- Стек: React с Vite за екраните, Node 22 с Express за API-то, PostgreSQL за данните. React рисува интерфейса в браузъра. Цената е, че данните идват след скрипта (раздел 5 на READINESS.md).
+- Парола и сесия: паролата се хешира с Argon2id (бавен и с изискване за памет, затова налучкването е скъпо; солта е вътре в хеша). SHA-256 е бърз и с видеокарта се пробват милиарди пароли в секунда. След вход се прави **нова** сесия. Тя е в таблица `user_sessions` в PostgreSQL, а в браузъра има само бисквитка с id: `HttpOnly` (скриптът не я чете), `Secure` (само по HTTPS) и `SameSite=Lax`. Всяка заявка за промяна иска CSRF токен. Грешна парола и непознат имейл дават едно и също съобщение и приблизително еднакво време. Опитите за вход и регистрация са ограничени до 10 на адрес за 15 минути.
+- Права: 401 значи „не знам кой си“, 403 значи „знам кой си, но нямаш право“. Собствеността се проверява в service-а (`assertOwner`), а не в маршрута.
+- Google: акаунтът се свързва само от вече вписан потребител, не по съвпадение на имейл, защото така някой би „взел“ чужд профил. Проверяват се `state`, `nonce` и `aud`. Входът с Google **не е направен**, само свързване.
+- Базата: `users`; `study_groups` с `seats_taken` и ограничение `CHECK (seats_taken <= capacity)`; `memberships` с първичен ключ `(group_id, student_id)` (свързваща таблица за връзката много-към-много); `user_sessions`; `linked_google_identities`; `schema_migrations`. При изтриване на група членствата изчезват (`CASCADE`), а при изтриване на собственик групата остава без собственик (`SET NULL`). Миграциите са номерирани (`001`, `002`, `003`) и се записват в `schema_migrations`, така че всяка се изпълнява веднъж. Вече пусната миграция не се редактира, прави се нова.
+- Транзакция: записването взема място с `UPDATE ... WHERE seats_taken < capacity` в транзакция. PostgreSQL заключва реда, така че две едновременни заявки за последното място не успяват и двете. Проверено на живата база: 3 едновременни заявки към група с 2 места дадоха 200, 200 и 409.
+- Моделът: Google Gemini, `gemini-3.1-flash-lite`. Отхвърлени: `gemini-2.5-flash` (Google го спря, връща 404) и `gemini-3.8-flash` (13 секунди или изчакване при срок от 5 секунди). Към Google се пращат курсът и темата от филтъра и `id`, курс, тема и час на отворените групи; не се пращат имейли, пароли или членове. Ключът е в заглавие, не в адреса. Отговорът се проверява: остават само групи, които съществуват в базата, а причината се реже до 200 знака. При срок, грешка, 429 или невалиден отговор се показва резервно търсене по предмет и тема. Цена: около $0.000133 на заявка ($0.25 на милион входни и $1.50 на милион изходни токена, измерени 177 и 59 токена, цени от 12.12.2026). Безплатното ниво, което ползвам, позволява на Google да използва съдържанието за подобряване на продуктите си.
+- MCP: собствен сървър по stdio, без SDK, с 5 инструмента. Не е в production, пуска се локално от агента. Потребителят идва от `MCP_TOKEN` (id и HMAC с `SESSION_SECRET`), никога от аргумент, така че не може да се представиш за друг. Грешка на инструмента (`isError: true`) се чете от модела, а протоколна грешка (`-32601`, `-32602`) значи, че самото съобщение е грешно.
+- Deploy: Docker образ в един етап (`node:22-slim`, `npm prune --omit=dev`, `USER node`), Render (безплатен, Frankfurt) и база в Neon (Frankfurt). Услугата е описана във `render.yaml`. Neon вместо базата на Render, защото безплатната база на Render се изтрива след 30 дни.
+- Тестове: всяко изискване в `SPEC.md` има номер (`AC-1`…`AC-18`) и тест с този номер в заглавието. Тестовете на находките от колега са с номера `R1`…`R14`. Тестовете никога не викат Google: подава се фалшив клиент.
 
 ## How I know it works
-Текущата suite има 45 теста и всички минават: `npm test`. Acceptance criteria са trace-нап към тестови имена за AC-1 до AC-18 в [SPEC.md](/workspaces/webdev-121326041/SPEC.md). Exercise 3 structural check е 18/18. `npm run coverage` измерва service и overall source coverage; gate-ът е 100% service и 80% overall. Ръчно проверих, че owner edit/cancel връща 403 за друг student и че full/leave behavior не създава duplicate rows.
-
-Покритие доказва пътища на изпълнение, не доказва live deployment или всяка browser комбинация. Не е proof за accessibility, real Gemini/Google provider или две concurrent database writes.
+- `npm test`: 69 теста, нито един неуспешен. `npm run coverage`: 100% на `src/services` (редове, функции, клонове) и 93.5% на целия `src`. Покритието показва кои редове са изпълнени, а не че са проверени правилно. Не хваща мобилен изглед, истински Google вход и дали Render реално качва нова версия.
+- Пълен тест на живия сайт с единични заявки и 4 тестови акаунта: 59 от 59 проверки (регистрация, вход, права с втори акаунт, записване, едновременни записвания, Gemini, грешки без стек, MCP токен).
+- MCP сървърът срещу истинската база в Neon: 15 от 15. Проверката на протокола: 12 от 12.
+- `node checks/ex2.mjs` 32/32, `ex3` 18/18, `ex4` 34/34, `ex5` 16/16, `project.mjs` 6/6 (пуснати в Linux).
+- CI в GitHub: четири задачи (`test` с Docker build, `coverage`, `mcp`, `spec`), последният commit е зелен.
+- Рецензията на колега (14 находки): 12 са поправени, всяка с тест, който първо пада (`test(Rn)`), и после поправка (`fix(Rn)`). R11 оспорих, R12 не е поправена.
 
 ## What is wrong with it
-1. liveUrl в [course.json](/workspaces/webdev-121326041/course.json) е празен и Exercise 4 UI checklist няма evidence, така че deployment/UI readiness не е завършена.
-2. Не е направена live проверка срещу реални Gemini/Google credentials или тест с два concurrent joins на реален PostgreSQL.
-3. Defeнce ще е по-силен след partner review; Exercise 5 още чака external peer findings и test-first commits.
+1. Няма вход с Google, само свързване на Google към вече вписан профил. Няма PKCE и не се проверява `email_verified`.
+2. Автоматичният deploy на Render не се задейства: след първия deploy следващите commit-и със зелен CI не бяха качени и качих последната версия ръчно. Не знам причината и не мога да докажа, че счупен тест блокира deploy.
+3. Всяка анонимна заявка към `/api/auth/csrf` създава ред в `user_sessions` за 7 дни (находка R12).
+4. MCP токенът няма срок и се анулира само със смяна на `SESSION_SECRET`.
+5. Лимитът на опитите е в паметта на процеса: нулира се при рестарт и работи само за една инстанция.
+6. Студент може да повлияе на текста, който Gemini пише за други студенти, чрез темата на група (на живия сайт 1 от 3 отговора последва враждебна тема). Текстът е най-много 200 знака и се показва като обикновен текст.
+7. Не съм изпробвал Rollback в Render, спряна база на Render и първото отваряне след заспиване.
+8. Безплатният ключ на Gemini има лимит: при около 20 заявки за две минути получих 429 и 503; тогава се показва резервният режим.
+9. `npm audit` показва 1 критична находка в `cross-spawn` (през `argon2`), която засяга само Windows; образът е на Linux.
 
 ## The thing in this repository I did not write and cannot explain
 
-Express session/store интеграцията в [src/http/app.js](/workspaces/webdev-121326041/src/http/app.js) беше до голяма степен написана от agent. Ще мога да обясня cookie, session regeneration и CSRF поведения, но преди защитата ще прочета ред по ред `connect-pg-simple` setup-а и ще проверя защо resave/saveUninitialized и cookie flags са избрани точно така.
+Целият код е писан от агент, а аз не разбирах материята, когато започнах. Тези неща мога да покажа къде са, но не мога да ги обясня ред по ред без помощ:
+- Транзакцията в `joinGroup` в `src/data/study-groups.js` и защо `UPDATE ... WHERE seats_taken < capacity` пази от препълване.
+- Токенът за MCP (`issueMcpToken` и `verifyMcpToken` в `src/services/auth.js`): подписът с HMAC и сравнението с `timingSafeEqual`.
+- Ограничителят на опитите в `src/services/rate-limit.js`.
+- Настройката на сесията и `connect-pg-simple` в `src/http/app.js` (защо `resave` и `saveUninitialized` са `false`).
+- Потокът с Google в `src/http/app.js` и `src/services/auth.js` (`state`, `nonce`, обмяната на кода).
+- Настройките в `render.yaml` и `Dockerfile`.
+
+Когато ме питат за тях, ще кажа това и ще покажа къде бих търсил.
