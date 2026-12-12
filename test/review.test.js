@@ -199,3 +199,10 @@ test('R14 every response carries the basic security headers', async () => {
   assert.match(response.headers['content-security-policy'], /default-src 'self'/);
   assert.match(response.headers['content-security-policy'], /frame-ancestors 'none'/);
 });
+
+test('R7 the image makes the app readable for the node user before switching to it', () => {
+  const dockerfile = readFileSync(join(__dirname, '..', 'Dockerfile'), 'utf8');
+  const chmod = dockerfile.search(/RUN chmod -R a\+rX/);
+  assert.ok(chmod > 0, 'Dockerfile must chmod the app so modes from the build machine do not matter');
+  assert.ok(chmod < dockerfile.indexOf('USER node'));
+});
