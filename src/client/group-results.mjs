@@ -7,7 +7,7 @@ const formatMeetingTime = (meetingAt) => new Intl.DateTimeFormat(undefined, {
   timeStyle: 'short',
 }).format(new Date(meetingAt));
 
-export default function GroupResults({ groups, loading, onClear, user, membershipAction, onJoin, onLeave }) {
+export default function GroupResults({ groups, loading, onClear, user, membershipAction, onJoin, onLeave, onEdit, onCancel }) {
   if (loading) return h('p', { className: 'state-card', role: 'status' }, 'Finding open groups…');
 
   if (groups.length === 0) {
@@ -39,6 +39,11 @@ export default function GroupResults({ groups, loading, onClear, user, membershi
       }, membershipAction === group.id
         ? 'Please wait…'
         : group.is_joined ? 'Leave group' : 'Join group'),
+      // Only the owner sees these; the server refuses anyone else with 403 anyway.
+      user && group.is_owner && h('div', { className: 'owner-actions' },
+        h('button', { className: 'text-button', type: 'button', onClick: () => onEdit(group) }, 'Edit'),
+        h('button', { className: 'text-button danger', type: 'button', onClick: () => onCancel(group) }, 'Cancel group'),
+      ),
     ),
   ));
 }

@@ -162,6 +162,15 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
     );
     res.json(result);
   }));
+  // The HTTP twins of the get_study_group and list_my_study_groups MCP tools: same services.
+  app.get('/api/me/groups', asyncRoute(async (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to see your study groups.');
+    res.json({ groups: await studyGroupService.listMine(pool, req.session.user.id) });
+  }));
+  app.get('/api/groups/:id', asyncRoute(async (req, res) => {
+    if (!req.session.user) throw new AppError(401, 'Sign in to view this study group.');
+    res.json({ group: await studyGroupService.get(pool, req.session.user.id, req.params.id) });
+  }));
   app.post('/api/groups/:id/join', requireCsrf, asyncRoute(async (req, res) => {
     if (!req.session.user) throw new AppError(401, 'Sign in to join a study group.');
     const result = await studyGroupService.join(pool, req.session.user.id, req.params.id);

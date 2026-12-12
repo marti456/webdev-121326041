@@ -17,6 +17,16 @@ const deterministicMatches = (groups, topics) => {
     }));
 };
 
+// Course, topic and time come from the database, never from the model, so the screen can
+// name each suggested group without trusting a word the model wrote except its reason.
+const withDetails = (items, groups) => {
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  return items.map((item) => {
+    const { course, topic, meeting_at: meetingAt } = byId.get(item.id);
+    return { ...item, course, topic, meeting_at: meetingAt };
+  });
+};
+
 const recommend = async (pool, course, topics, client = geminiClient) => {
   if (typeof course !== 'string' || course.trim().length === 0) {
     throw new AppError(400, 'Choose a course for recommendations.');
@@ -53,12 +63,12 @@ Groups: ${JSON.stringify(publicGroups)}. Return JSON as {"recommendations":[{"id
       : [];
     if (recommendations.length === 0) throw new Error('No valid Gemini group IDs');
     return {
-      recommendations,
+      recommendations: withDetails(recommendations, publicGroups),
       fallback: false,
     };
   } catch {
     return {
-      recommendations: deterministicMatches(publicGroups, [course, ...normalizedTopics]),
+      recommendations: withDetails(deterministicMatches(publicGroups, [course, ...normalizedTopics]), publicGroups),
       fallback: true,
     };
   }

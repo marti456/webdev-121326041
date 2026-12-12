@@ -17,7 +17,7 @@ const searchOpenGroups = async (pool, filters) => {
   let mineJoin = '';
   if (filters.studentId) {
     values.push(filters.studentId);
-    joined = ', COUNT(mine.student_id) > 0 AS is_joined';
+    joined = `, COUNT(mine.student_id) > 0 AS is_joined, (g.owner_id = $${values.length}) AS is_owner`;
     mineJoin = `LEFT JOIN memberships mine ON mine.group_id = g.id AND mine.student_id = $${values.length}`;
   }
 
@@ -29,7 +29,7 @@ const searchOpenGroups = async (pool, filters) => {
      LEFT JOIN memberships m ON m.group_id = g.id
      ${mineJoin}
      WHERE ${conditions.join(' AND ')}
-     GROUP BY g.id, g.course, g.topic, g.public_summary, g.meeting_at, g.capacity
+     GROUP BY g.id, g.course, g.topic, g.public_summary, g.meeting_at, g.capacity, g.owner_id
      ORDER BY g.meeting_at ASC`,
     values,
   );

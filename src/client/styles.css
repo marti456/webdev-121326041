@@ -38,7 +38,7 @@ a { color: inherit; text-decoration: none; }
 .text-button { padding: 0.55rem 0.25rem; border: 0; background: transparent; color: #38573e; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .hero { position: relative; overflow: hidden; padding: clamp(4.5rem, 10vw, 8rem) 0 4.5rem; }
 .hero::after { position: absolute; z-index: -1; top: 3rem; right: 3rem; width: clamp(160px, 22vw, 270px); aspect-ratio: 1; border-radius: 50%; background: #e8f4cf; content: ''; }
-.eyebrow { margin: 0 0 0.8rem; color: #637d48; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.eyebrow { margin: 0 0 0.8rem; color: #56723c; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
 h1, h2, h3, p { margin-top: 0; }
 h1, h2, h3 { font-family: Manrope, sans-serif; }
 h1 { max-width: 750px; margin-bottom: 1rem; font-size: clamp(3rem, 6vw, 5.25rem); line-height: 1.04; letter-spacing: -0.065em; }
@@ -116,3 +116,18 @@ footer span:first-child { color: var(--ink); font-weight: 700; }
   .filter-actions .button { flex: 1; }
   footer { flex-direction: column; }
 }
+
+/* Suggestions, My groups, owner actions and the MCP token */
+.suggestions { margin: var(--space-3) 0; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.suggestions h2 { font-size: 1.15rem; margin: 0; }
+.suggestion-list, .my-groups { display: grid; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.suggestion-list li, .my-groups li { display: grid; gap: 0.25rem; padding: 0.75rem 0.9rem; border: 1px solid var(--line); border-radius: 0.8rem; }
+.suggestion-list li .course-tag { justify-self: start; }
+.suggestion-list p, .my-groups span { margin: 0; color: var(--muted); font-size: 0.86rem; }
+.owner-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
+.text-button.danger { color: #9b1c1c; }
+.feedback.notice { border: 1px solid #e7d48b; background: #fff8dc; color: #5c4a00; }
+.token-box { display: grid; gap: 0.4rem; margin-top: var(--space-2); font-size: 0.82rem; color: var(--muted); }
+.token-box input { font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; }
+.account-panel h3, .create-form h3 { margin: var(--space-3) 0 var(--space-1); font-size: 1rem; }
+.account-panel .button { margin-top: var(--space-1); }
