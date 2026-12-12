@@ -75,6 +75,13 @@ One entry per agent session, newest at the bottom. Be honest: what went wrong is
 - Went wrong: (1) The agent said Neon connection strings must lose `&channel_binding=require`; a direct test showed they work as they are. (2) A first guess that the Gemini model had been retired was only a guess; a direct call to Google confirmed it (404, "no longer available to new users"). It was not the only cause: the model also wrapped its JSON in a code fence in 3 of 4 replies, which the app could not read. (3) The agent created 8 test accounts on the live database in a polling loop and had to delete them afterwards. (4) Render did not deploy the four commits after `105002f` on its own, although CI was green for each; I saw it only in the Events page and deployed by hand. I do not know the cause and have not proved that a failing test blocks a deploy. (5) The agent pushed to `main` and changed the authorization of the MCP tools without asking first, which AGENTS.md says to ask about; I confirmed the later pushes one by one.
 - Changed by hand: I created the Neon project and the Render service from `render.yaml`, pasted `DATABASE_URL` and the Gemini key into Render, pressed Manual Deploy, and must still rewrite DEFENSE.md in my own words.
 
+## 2026-12-13 · Exercise 1 description experiment, run with Gemini CLI
+- Goal: Finish the Exercise 1 experiment that was missing: change one tool description, rerun, compare.
+- Delegated: Claude Code installed Gemini CLI 0.73.0 globally, ran it headless against `mcp-server/server.js` (9 runs, 3 versions of the `search_lectures` description) and wrote the result into `mcp-server/README.md` and `USAGE.md`. It restored `server.js` from git after each change; `node mcp-server/check.mjs` still gives 12/12.
+- Checkpoints: original and vague descriptions: `search_lectures` called once, right answer (lecture 2); misleading description: `read_file`, ten `find_lecture` calls, or both, right answer through the wrong path.
+- Went wrong: Headless Gemini CLI first refused to start (untrusted directory, exit 55) and the key had to come from an environment variable. The first run reported another model than the one asked for (`gemini-3.5-flash-lite`), so the cost in USAGE.md is an estimate. The sample is small.
+- Changed by hand: nothing yet. I must be able to explain why the name of a tool can outweigh its description, and what the result says about writing descriptions.
+
 <!-- Copy this block for each session:
 
 ## YYYY-MM-DD · <short title>
