@@ -27,6 +27,14 @@ const withDetails = (items, groups) => {
   });
 };
 
+// Models often wrap JSON in a ```json fence even when told not to. Take what is between the
+// outermost braces; what comes out is still validated against real groups below.
+const readJson = (text) => {
+  const start = String(text).indexOf('{');
+  const end = String(text).lastIndexOf('}');
+  return JSON.parse(String(text).slice(start, end + 1));
+};
+
 const recommend = async (pool, course, topics, client = geminiClient) => {
   if (typeof course !== 'string' || course.trim().length === 0) {
     throw new AppError(400, 'Choose a course for recommendations.');
@@ -50,9 +58,11 @@ const recommend = async (pool, course, topics, client = geminiClient) => {
 Groups: ${JSON.stringify(publicGroups)}. Return JSON as {"recommendations":[{"id":"...","reason":"..."}]}.`,
         }],
       }],
+      // JSON only: without this, 3 of 4 replies in a direct test came wrapped in a code fence.
+      generationConfig: { responseMimeType: 'application/json' },
     });
     const text = response?.candidates?.[0]?.content?.parts?.[0]?.text;
-    const parsed = JSON.parse(text);
+    const parsed = readJson(text);
     const existingIds = new Set(publicGroups.map((group) => group.id));
     // Keep only groups that exist and are open, and a reason of at most 200 characters (R10):
     // the reason is model text, shown to other students, so it gets no room to run long.
