@@ -3,6 +3,7 @@
 const argon2 = require('argon2');
 const { createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
 const { AppError } = require('../errors');
+const googleProvider = require('../providers/google');
 const { createUser, findUserByEmail, findGoogleIdentity, linkGoogleIdentity } = require('../data/users');
 
 // R8: the hash of a random value nobody knows. When the email has no account, the password is
@@ -78,6 +79,24 @@ const linkGoogle = async (pool, userId, identity) => {
   return { provider: 'google', linked: true };
 };
 
+// Finishes "Link Google" after Google redirects back (R6). The rules that decide whether to trust
+// the answer live here: the state must match the one saved in the session (stops a forged
+// callback), and the id_token must be for this app (aud) and this attempt (nonce).
+const completeGoogleLink = async (pool, userId, input, google = googleProvider) => {
+  const { state, code, expected, clientId, clientSecret, redirectUri } = input;
+  if (!expected || typeof state !== 'string' || state !== expected.state) {
+    throw new AppError(400, 'Google sign-in state is invalid.');
+  }
+  if (typeof code !== 'string') throw new AppError(400, 'Google did not return an authorization code.');
+  if (!clientId || !clientSecret) throw new AppError(503, 'Google sign-in is not configured.');
+  const tokens = await google.exchangeCode({ code, clientId, clientSecret, redirectUri });
+  const identity = await google.fetchIdentity(tokens.id_token);
+  if (identity.aud !== clientId || identity.nonce !== expected.nonce || typeof identity.sub !== 'string') {
+    throw new AppError(400, 'Google identity is invalid.');
+  }
+  return linkGoogle(pool, userId, { providerSubject: identity.sub, email: identity.email });
+};
+
 // MCP token (R2): "<userId>.<HMAC-SHA256 of the id with SESSION_SECRET>". Only the server knows
 // the secret, so a token cannot be forged for another user. Rotating SESSION_SECRET revokes all.
 const mcpSignature = (userId, secret) => createHmac('sha256', secret).update(`mcp:${userId}`).digest('hex');
@@ -98,4 +117,4 @@ const verifyMcpToken = (token, secret) => {
   return userId;
 };
 
-module.exports = { register, signIn, linkGoogle, issueMcpToken, verifyMcpToken };
+module.exports = { register, signIn, linkGoogle, completeGoogleLink, issueMcpToken, verifyMcpToken };

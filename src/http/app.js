@@ -135,40 +135,13 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
   });
   app.get('/api/auth/google/link/callback', asyncRoute(async (req, res) => {
     if (!req.session.user) throw new AppError(401, 'Sign in to link Google.');
-    const expected = req.session.googleLink;
-    if (!expected || typeof req.query.state !== 'string' || req.query.state !== expected.state) {
-      throw new AppError(400, 'Google sign-in state is invalid.');
-    }
-    if (typeof req.query.code !== 'string') throw new AppError(400, 'Google did not return an authorization code.');
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    if (!clientId || !clientSecret) throw new AppError(503, 'Google sign-in is not configured.');
-    const redirectUri = `${publicBaseUrl}/api/auth/google/link/callback`;
-    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code: req.query.code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-      }),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!tokenResponse.ok) throw new AppError(400, 'Google authorization could not be completed.');
-    const tokens = await tokenResponse.json();
-    const verifyResponse = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokens.id_token)}`, {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!verifyResponse.ok) throw new AppError(400, 'Google identity could not be verified.');
-    const identity = await verifyResponse.json();
-    if (identity.aud !== clientId || identity.nonce !== expected.nonce || typeof identity.sub !== 'string') {
-      throw new AppError(400, 'Google identity is invalid.');
-    }
-    await authService.linkGoogle(pool, req.session.user.id, {
-      providerSubject: identity.sub,
-      email: identity.email,
+    await authService.completeGoogleLink(pool, req.session.user.id, {
+      state: req.query.state,
+      code: req.query.code,
+      expected: req.session.googleLink,
+      clientId: process.env.GOOGLE_CLIENT_ID,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+      redirectUri: `${publicBaseUrl}/api/auth/google/link/callback`,
     });
     delete req.session.googleLink;
     res.redirect('/');

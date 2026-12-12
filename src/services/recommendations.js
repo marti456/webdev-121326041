@@ -2,6 +2,7 @@
 
 const { AppError } = require('../errors');
 const { searchOpenGroups } = require('../data/study-groups');
+const { geminiClient } = require('../providers/gemini');
 
 const deterministicMatches = (groups, topics) => {
   const wanted = topics.map((topic) => topic.toLowerCase());
@@ -14,23 +15,6 @@ const deterministicMatches = (groups, topics) => {
       id: group.id,
       reason: `Suggestion based on matching course or topic: ${group.topic}`,
     }));
-};
-
-const geminiClient = async (payload) => {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GEMINI_API_KEY is not configured');
-  const response = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-    {
-      method: 'POST',
-      // In a header, not the URL (R10): URLs end up in proxy and access logs.
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(5000),
-    },
-  );
-  if (!response.ok) throw new Error(`Gemini returned ${response.status}`);
-  return response.json();
 };
 
 const recommend = async (pool, course, topics, client = geminiClient) => {
