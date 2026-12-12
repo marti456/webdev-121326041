@@ -138,3 +138,17 @@ test('R2 a signed-in student gets an MCP token for their own account only', asyn
   assert.equal(authService.verifyMcpToken(token, SESSION_SECRET), signedUp.body.user.id);
   assert.throws(() => authService.verifyMcpToken(token, `${SESSION_SECRET}-rotated`), (error) => error.status === 401);
 });
+
+test('R13 an MCP tool never shows the database error text to the model', async () => {
+  const mcp = require('../mcp-server/server.js');
+  mcp.setPool({ query: async () => { throw new Error('password authentication failed for user "postgres"'); } });
+  process.env.SESSION_SECRET = SESSION_SECRET;
+  process.env.MCP_TOKEN = authService.issueMcpToken('r13-student', SESSION_SECRET);
+  for (const [name, args] of [['get_study_group', { groupId: 'x' }], ['list_my_study_groups', {}], ['search_study_groups', {}]]) {
+    const reply = await mcp.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+    assert.equal(reply.result.isError, true);
+    assert.doesNotMatch(reply.result.content[0].text, /password|postgres/);
+  }
+  mcp.setPool(pool);
+  delete process.env.MCP_TOKEN;
+});
