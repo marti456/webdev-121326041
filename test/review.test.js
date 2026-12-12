@@ -265,3 +265,12 @@ test('R6 provider calls live in src/providers, and the Google trust rules in the
   await assert.rejects(link({}, { ...good, aud: 'another-app' }), (error) => error.status === 400);
   assert.deepEqual(await link({}), { provider: 'google', linked: true });
 });
+
+test('coverage an MCP token without a secret, a user or a full signature is refused', () => {
+  const valid = authService.issueMcpToken('cover-user', SESSION_SECRET);
+  for (const [token, secret] of [[valid, undefined], [valid, ''], ['no-dot-at-all', SESSION_SECRET],
+    [`.${valid.split('.')[1]}`, SESSION_SECRET], ['cover-user.short', SESSION_SECRET]]) {
+    assert.throws(() => authService.verifyMcpToken(token, secret), (error) => error.status === 401);
+  }
+  assert.throws(() => authService.issueMcpToken('', SESSION_SECRET), (error) => error.status === 401);
+});
