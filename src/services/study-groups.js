@@ -135,6 +135,10 @@ const edit = async (pool, studentId, groupId, input) => {
   assertOwner(group, studentId);
   if (group.status !== 'open') throw new AppError(409, 'A cancelled group cannot be edited.');
   const updates = normalizeGroupInput(input);
+  const members = Number(group.membership_count);
+  if (updates.capacity < members) {
+    throw new AppError(409, `Capacity cannot be lower than the ${members} students already in the group.`);
+  }
   return updateStudyGroup(pool, groupId, updates);
 };
 
