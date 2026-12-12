@@ -43,14 +43,28 @@ const seedGroups = async (pool) => {
   }
 };
 
+// Numbered files, applied in order and recorded in schema_migrations, so each runs once.
+// A migration that has already run is never edited: a correction is a new numbered file.
+const MIGRATIONS = [
+  '001_initial_schema.sql',
+  '002_google_identities.sql',
+  '003_seats_taken.sql',
+];
+
 const migrate = async (pool) => {
-  const migrationFiles = [
-    '../../migrations/001_initial_schema.sql',
-    '../../migrations/002_google_identities.sql',
-  ];
-  for (const migrationFile of migrationFiles) {
-    const sql = await readFile(join(__dirname, migrationFile), 'utf8');
+  await pool.query(
+    `CREATE TABLE IF NOT EXISTS schema_migrations (
+       name TEXT PRIMARY KEY,
+       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+     )`,
+  );
+  const { rows } = await pool.query('SELECT name FROM schema_migrations');
+  const applied = new Set(rows.map((row) => row.name));
+  for (const name of MIGRATIONS) {
+    if (applied.has(name)) continue;
+    const sql = await readFile(join(__dirname, '../../migrations', name), 'utf8');
     await pool.query(sql);
+    await pool.query('INSERT INTO schema_migrations (name) VALUES ($1)', [name]);
   }
   await seedGroups(pool);
 };

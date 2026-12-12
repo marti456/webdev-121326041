@@ -61,21 +61,60 @@ const isGroupMember = async (pool, groupId, studentId) => {
   return Boolean(rows[0]?.is_member);
 };
 
-const addMembership = async (pool, groupId, studentId) => {
-  await pool.query(
-    `INSERT INTO memberships (group_id, student_id)
-     VALUES ($1, $2)
-     ON CONFLICT (group_id, student_id) DO NOTHING`,
-    [groupId, studentId],
-  );
+// Runs work(client) inside BEGIN ... COMMIT on one connection; any error rolls it all back.
+const inTransaction = async (pool, work) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
-const removeMembership = async (pool, groupId, studentId) => {
-  await pool.query(
-    `DELETE FROM memberships WHERE group_id = $1 AND student_id = $2`,
+// Takes a seat, then adds the membership, in one transaction. The UPDATE is the guard:
+// PostgreSQL locks the group row, so a second join for the last seat waits, re-reads
+// seats_taken and matches no row. Returns false when the group is full or not open.
+const joinGroup = (pool, groupId, studentId) => inTransaction(pool, async (client) => {
+  const seat = await client.query(
+    `UPDATE study_groups SET seats_taken = seats_taken + 1
+      WHERE id = $1 AND status = 'open' AND seats_taken < capacity
+        -- Also counts the real rows, in case a membership was ever added without a seat.
+        AND (SELECT COUNT(*) FROM memberships WHERE group_id = $1) < capacity
+      RETURNING id`,
+    [groupId],
+  );
+  if (seat.rowCount === 0) return false;
+  const added = await client.query(
+    `INSERT INTO memberships (group_id, student_id)
+     VALUES ($1, $2)
+     ON CONFLICT (group_id, student_id) DO NOTHING
+     RETURNING student_id`,
     [groupId, studentId],
   );
-};
+  // Already a member (a double click): give the seat back.
+  if (added.rowCount === 0) {
+    await client.query('UPDATE study_groups SET seats_taken = seats_taken - 1 WHERE id = $1', [groupId]);
+  }
+  return true;
+});
+
+// Removes the membership and frees its seat in one transaction.
+const leaveGroup = (pool, groupId, studentId) => inTransaction(pool, async (client) => {
+  const removed = await client.query(
+    'DELETE FROM memberships WHERE group_id = $1 AND student_id = $2 RETURNING student_id',
+    [groupId, studentId],
+  );
+  if (removed.rowCount > 0) {
+    await client.query('UPDATE study_groups SET seats_taken = seats_taken - 1 WHERE id = $1', [groupId]);
+  }
+  return removed.rowCount > 0;
+});
 
 const listStudentGroups = async (pool, studentId) => {
   const { rows } = await pool.query(
@@ -134,8 +173,8 @@ module.exports = {
   searchOpenGroups,
   findGroupMembership,
   isGroupMember,
-  addMembership,
-  removeMembership,
+  joinGroup,
+  leaveGroup,
   listStudentGroups,
   createStudyGroup,
   updateStudyGroup,

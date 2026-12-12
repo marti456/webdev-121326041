@@ -4,8 +4,8 @@ const {
   searchOpenGroups,
   findGroupMembership,
   isGroupMember,
-  addMembership,
-  removeMembership,
+  joinGroup,
+  leaveGroup,
   listStudentGroups,
   createStudyGroup,
   updateStudyGroup,
@@ -66,10 +66,11 @@ const join = async (pool, studentId, groupId) => {
   if (!group || group.status !== 'open') {
     throw new AppError(404, 'That study group is not open.');
   }
-  if (Number(group.membership_count) >= group.capacity) {
+  // Joining twice is not an error and takes no second seat.
+  if (!await isGroupMember(pool, groupId, studentId)
+    && !await joinGroup(pool, groupId, studentId)) {
     throw new AppError(409, 'This study group is full.');
   }
-  await addMembership(pool, groupId, studentId);
   const updated = await findGroupMembership(pool, groupId);
   return {
     id: updated.id,
@@ -86,7 +87,7 @@ const leave = async (pool, studentId, groupId) => {
   if (!await isGroupMember(pool, groupId, studentId)) {
     throw new AppError(404, 'You are not a member of this study group.');
   }
-  await removeMembership(pool, groupId, studentId);
+  await leaveGroup(pool, groupId, studentId);
   const updated = await findGroupMembership(pool, groupId);
   return {
     id: updated.id,
