@@ -75,3 +75,26 @@ test('R3 the owner cannot lower capacity below the students already in the group
   const { rows } = await pool.query('SELECT capacity FROM study_groups WHERE id = $1', [group.id]);
   assert.equal(rows[0].capacity, 5);
 });
+
+test('R4 a group whose meeting has passed is not listed and cannot be joined', async () => {
+  await addUser('r4-student');
+  await pool.query(
+    `INSERT INTO study_groups (id, slug, course, topic, public_summary, meeting_at, capacity)
+     VALUES ('r4-past', 'r4-past', 'Past course', 'Yesterday', 'Already happened', $1, 5)`,
+    [inDays(-2)],
+  );
+
+  assert.deepEqual(await studyGroupService.search(pool, { course: 'Past course' }), []);
+  await assert.rejects(
+    studyGroupService.join(pool, 'r4-student', 'r4-past'),
+    (error) => error.status === 409 && /already/.test(error.message),
+  );
+  assert.equal(await memberCount('r4-past'), 0);
+});
+
+test('R4 the demo groups move to a future date instead of expiring after a week', async () => {
+  await pool.query(`UPDATE study_groups SET meeting_at = $1 WHERE id = 'group-web-testing'`, [inDays(-1)]);
+  await migrate(pool);
+  const { rows } = await pool.query(`SELECT meeting_at FROM study_groups WHERE id = 'group-web-testing'`);
+  assert.ok(new Date(rows[0].meeting_at) > new Date());
+});
