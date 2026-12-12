@@ -55,3 +55,25 @@ test('AC-10 the Gemini client calls the model named in MODEL, a current non-prev
   }
   assert.ok(calledUrl.includes(`/models/${gemini.MODEL}:generateContent`));
 });
+
+const fakeReply = (text) => async () => ({ candidates: [{ content: { parts: [{ text }] } }] });
+const GOOD = JSON.stringify({ recommendations: [{ id: 'group-web-platforms', reason: 'Matches forms.' }] });
+
+test('AC-10 the request asks Gemini for JSON only, so the answer needs no clean-up', async () => {
+  let sent;
+  await recommendationService.recommend(pool, 'Web Development', ['forms'], async (payload) => {
+    sent = payload;
+    return fakeReply(GOOD)();
+  });
+  assert.equal(sent.generationConfig.responseMimeType, 'application/json');
+});
+
+test('AC-10 a reply wrapped in a markdown code fence is still read, and still checked against real groups', async () => {
+  const fenced = `\`\`\`json\n${GOOD}\n\`\`\``;
+  const result = await recommendationService.recommend(pool, 'Web Development', ['forms'], fakeReply(fenced));
+  assert.equal(result.fallback, false);
+  assert.deepEqual(result.recommendations.map((item) => item.id), ['group-web-platforms']);
+
+  const invented = '```json\n{"recommendations":[{"id":"no-such-group","reason":"made up"}]}\n```';
+  assert.equal((await recommendationService.recommend(pool, 'Web Development', ['forms'], fakeReply(invented))).fallback, true);
+});
