@@ -5,6 +5,10 @@ const { createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
 const { AppError } = require('../errors');
 const { createUser, findUserByEmail, findGoogleIdentity, linkGoogleIdentity } = require('../data/users');
 
+// R8: the hash of a random value nobody knows. When the email has no account, the password is
+// checked against this, so a wrong email takes as long as a wrong password and reveals nothing.
+const NO_ACCOUNT_HASH = '$argon2id$v=19$m=65536,p=4,t=3$MHiQzCoa+rPDvVQKcaqiUg$bGttH31LJVwVW4rRN4mQ3hSI3GHSwDwE/HTFSVulCvs';
+
 const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
 
 // limiter (R5): optional; the HTTP layer passes one per client address.
@@ -46,9 +50,9 @@ const signIn = async (pool, { email, password }, verifyPassword = argon2.verify,
   if (limiter) limiter.check(clientKey);
   const normalizedEmail = normalizeEmail(email);
   const user = normalizedEmail ? await findUserByEmail(pool, normalizedEmail) : null;
-  const validPassword = user && typeof password === 'string'
-    ? await verifyPassword(user.password_hash, password)
-    : false;
+  const passwordMatches = typeof password === 'string'
+    && await verifyPassword(user ? user.password_hash : NO_ACCOUNT_HASH, password);
+  const validPassword = Boolean(user) && passwordMatches;
 
   if (!validPassword) {
     if (limiter) limiter.hit(clientKey);
