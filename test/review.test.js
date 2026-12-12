@@ -206,3 +206,16 @@ test('R7 the image makes the app readable for the node user before switching to 
   assert.ok(chmod > 0, 'Dockerfile must chmod the app so modes from the build machine do not matter');
   assert.ok(chmod < dockerfile.indexOf('USER node'));
 });
+
+const luminance = (hex) => {
+  const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255)
+    .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+};
+
+test('R9 placeholder text has at least 4.5:1 contrast on the white input background', () => {
+  const css = readFileSync(join(__dirname, '..', 'src', 'client', 'styles.css'), 'utf8');
+  const color = css.match(/input::placeholder\s*{\s*color:\s*(#[0-9a-fA-F]{6})/)[1];
+  const ratio = (luminance('#ffffff') + 0.05) / (luminance(color) + 0.05);
+  assert.ok(ratio >= 4.5, `placeholder ${color} has contrast ${ratio.toFixed(2)}:1`);
+});
