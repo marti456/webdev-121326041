@@ -31,6 +31,7 @@ const seedGroups = async (pool) => {
     },
   ];
 
+  // A demo group whose meeting has passed moves forward again, so the demo never empties (R4).
   for (const group of seeds) {
     const meetingAt = new Date(Date.now() + group.daysAhead * 24 * 60 * 60 * 1000);
     await pool.query(
@@ -39,6 +40,10 @@ const seedGroups = async (pool) => {
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (slug) DO NOTHING`,
       [group.id, group.slug, group.course, group.topic, group.summary, meetingAt, 8],
+    );
+    await pool.query(
+      'UPDATE study_groups SET meeting_at = $2 WHERE slug = $1 AND meeting_at < NOW()',
+      [group.slug, meetingAt],
     );
   }
 };
@@ -51,15 +56,25 @@ const MIGRATIONS = [
   '003_seats_taken.sql',
 ];
 
+// The names already applied. The first start creates the table; if the database is down,
+// CREATE fails too and the error reaches server.js, which refuses to start.
+const appliedMigrations = async (pool) => {
+  try {
+    const { rows } = await pool.query('SELECT name FROM schema_migrations');
+    return new Set(rows.map((row) => row.name));
+  } catch {
+    await pool.query(
+      `CREATE TABLE schema_migrations (
+         name TEXT PRIMARY KEY,
+         applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+       )`,
+    );
+    return new Set();
+  }
+};
+
 const migrate = async (pool) => {
-  await pool.query(
-    `CREATE TABLE IF NOT EXISTS schema_migrations (
-       name TEXT PRIMARY KEY,
-       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-     )`,
-  );
-  const { rows } = await pool.query('SELECT name FROM schema_migrations');
-  const applied = new Set(rows.map((row) => row.name));
+  const applied = await appliedMigrations(pool);
   for (const name of MIGRATIONS) {
     if (applied.has(name)) continue;
     const sql = await readFile(join(__dirname, '../../migrations', name), 'utf8');

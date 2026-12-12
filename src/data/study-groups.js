@@ -1,7 +1,8 @@
 'use strict';
 
 const searchOpenGroups = async (pool, filters) => {
-  const conditions = ["g.status = 'open'"];
+  // Only groups that are open and whose meeting is still ahead (R4).
+  const conditions = ["g.status = 'open'", 'g.meeting_at > NOW()'];
   const values = [];
 
   for (const [field, column] of [['course', 'g.course'], ['topic', 'g.topic']]) {

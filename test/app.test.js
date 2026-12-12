@@ -235,7 +235,7 @@ test('AC-16 joining an open group is idempotent', async () => {
     `INSERT INTO study_groups
        (id, slug, course, topic, public_summary, meeting_at, capacity, status)
      VALUES
-       ('join-open-group', 'join-open-group', 'Web Development', 'Joining', 'Join test', NOW(), 4, 'open')`,
+       ('join-open-group', 'join-open-group', 'Web Development', 'Joining', 'Join test', NOW() + INTERVAL '1 day', 4, 'open')`,
   );
 
   await studyGroupService.join(pool, 'join-user', 'join-open-group');

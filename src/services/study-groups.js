@@ -45,6 +45,11 @@ const normalizeGroupInput = (input = {}) => {
   return { course, topic, publicSummary, meetingAt: meetingDate.toISOString(), capacity };
 };
 
+const seatsLeft = (group) => ({
+  id: group.id,
+  remaining_seats: Math.max(group.capacity - Number(group.membership_count), 0),
+});
+
 const search = async (pool, filters = {}) => {
   const groups = await searchOpenGroups(pool, {
     course: normalizeFilter(filters.course),
@@ -67,15 +72,18 @@ const join = async (pool, studentId, groupId) => {
     throw new AppError(404, 'That study group is not open.');
   }
   // Joining twice is not an error and takes no second seat.
-  if (!await isGroupMember(pool, groupId, studentId)
-    && !await joinGroup(pool, groupId, studentId)) {
+  if (await isGroupMember(pool, groupId, studentId)) return seatsLeft(group);
+  if (Number(group.membership_count) >= group.capacity) {
     throw new AppError(409, 'This study group is full.');
   }
-  const updated = await findGroupMembership(pool, groupId);
-  return {
-    id: updated.id,
-    remaining_seats: Math.max(updated.capacity - Number(updated.membership_count), 0),
-  };
+  if (new Date(group.meeting_at).valueOf() <= Date.now()) {
+    throw new AppError(409, 'This study session has already started.');
+  }
+  // The database has the last word: another student may have taken the last seat meanwhile (R1).
+  if (!await joinGroup(pool, groupId, studentId)) {
+    throw new AppError(409, 'This study group is full.');
+  }
+  return seatsLeft(await findGroupMembership(pool, groupId));
 };
 
 const leave = async (pool, studentId, groupId) => {
