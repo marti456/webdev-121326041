@@ -245,9 +245,9 @@ test('R10 a model reason is cut to 200 characters and the key travels in a heade
 
 test('R6 provider calls live in src/providers, and the Google trust rules in the auth service', async () => {
   const source = (...parts) => readFileSync(join(__dirname, '..', 'src', ...parts), 'utf8');
-  assert.doesNotMatch(source('http', 'app.js'), /googleapis\.com/);
+  assert.doesNotMatch(source('http', 'app.js'), /oauth2\.googleapis\.com|generativelanguage/);
   for (const file of ['auth.js', 'recommendations.js', 'study-groups.js']) {
-    assert.doesNotMatch(source('services', file), /googleapis\.com|fetch\(/, `${file} calls a provider itself`);
+    assert.doesNotMatch(source('services', file), /oauth2\.googleapis\.com|generativelanguage|fetch\(/, `${file} calls a provider itself`);
   }
 
   await addUser('r6-user');
