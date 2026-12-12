@@ -8,6 +8,7 @@ const { AppError } = require('../errors');
 const authService = require('../services/auth');
 const studyGroupService = require('../services/study-groups');
 const recommendationService = require('../services/recommendations');
+const { createRateLimiter } = require('../services/rate-limit');
 
 const COOKIE_NAME = 'study_groups.sid';
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
@@ -17,6 +18,10 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
   if (!sessionSecret || sessionSecret.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters.');
 
   const app = express();
+  // R5: 10 failed sign-ins, or 10 sign-ups, per client address in 15 minutes, then 429.
+  // Behind Render's proxy req.ip is the real client because 'trust proxy' is set.
+  const loginLimiter = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 });
+  const signupLimiter = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 });
   const PgStore = connectPgSimple(session);
   app.disable('x-powered-by');
   if (publicBaseUrl.startsWith('https://')) app.set('trust proxy', 1);
@@ -78,12 +83,12 @@ const createApp = ({ pool, sessionStore, sessionSecret, publicBaseUrl = 'http://
     return res.json({ user: req.session.user });
   });
   app.post('/api/auth/register', requireCsrf, asyncRoute(async (req, res) => {
-    const user = await authService.register(pool, req.body ?? {});
+    const user = await authService.register(pool, req.body ?? {}, undefined, { limiter: signupLimiter, clientKey: req.ip });
     const token = await rotateSession(req, user);
     res.status(201).json({ user, csrfToken: token });
   }));
   app.post('/api/auth/login', requireCsrf, asyncRoute(async (req, res) => {
-    const user = await authService.signIn(pool, req.body ?? {});
+    const user = await authService.signIn(pool, req.body ?? {}, undefined, { limiter: loginLimiter, clientKey: req.ip });
     const token = await rotateSession(req, user);
     res.json({ user, csrfToken: token });
   }));

@@ -7,7 +7,12 @@ const { createUser, findUserByEmail, findGoogleIdentity, linkGoogleIdentity } = 
 
 const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
 
-const register = async (pool, { email, password }, hashPassword = argon2.hash) => {
+// limiter (R5): optional; the HTTP layer passes one per client address.
+const register = async (pool, { email, password }, hashPassword = argon2.hash, { limiter, clientKey } = {}) => {
+  if (limiter) {
+    limiter.check(clientKey);
+    limiter.hit(clientKey);
+  }
   const normalizedEmail = normalizeEmail(email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     throw new AppError(400, 'Enter a valid email address.');
@@ -36,7 +41,9 @@ const register = async (pool, { email, password }, hashPassword = argon2.hash) =
   }
 };
 
-const signIn = async (pool, { email, password }, verifyPassword = argon2.verify) => {
+const signIn = async (pool, { email, password }, verifyPassword = argon2.verify, { limiter, clientKey } = {}) => {
+  // Counts failures only, so a student who types the password right is never slowed down.
+  if (limiter) limiter.check(clientKey);
   const normalizedEmail = normalizeEmail(email);
   const user = normalizedEmail ? await findUserByEmail(pool, normalizedEmail) : null;
   const validPassword = user && typeof password === 'string'
@@ -44,6 +51,7 @@ const signIn = async (pool, { email, password }, verifyPassword = argon2.verify)
     : false;
 
   if (!validPassword) {
+    if (limiter) limiter.hit(clientKey);
     throw new AppError(401, 'Email or password is incorrect.');
   }
 
