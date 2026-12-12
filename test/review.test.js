@@ -242,3 +242,26 @@ test('R10 a model reason is cut to 200 characters and the key travels in a heade
   assert.doesNotMatch(String(seen.url), /r10-test-key/);
   assert.equal(seen.options.headers['x-goog-api-key'], 'r10-test-key');
 });
+
+test('R6 provider calls live in src/providers, and the Google trust rules in the auth service', async () => {
+  const source = (...parts) => readFileSync(join(__dirname, '..', 'src', ...parts), 'utf8');
+  assert.doesNotMatch(source('http', 'app.js'), /googleapis\.com/);
+  for (const file of ['auth.js', 'recommendations.js', 'study-groups.js']) {
+    assert.doesNotMatch(source('services', file), /googleapis\.com|fetch\(/, `${file} calls a provider itself`);
+  }
+
+  await addUser('r6-user');
+  const expected = { state: 'right-state', nonce: 'right-nonce' };
+  const config = { clientId: 'r6-client', clientSecret: 'r6-secret', redirectUri: 'http://localhost:3000/cb' };
+  const good = { aud: 'r6-client', nonce: 'right-nonce', sub: 'r6-subject', email: 'r6@example.edu' };
+  const google = (identity) => ({ exchangeCode: async () => ({ id_token: 'token' }), fetchIdentity: async () => identity });
+  const link = (input, identity = good) => authService.completeGoogleLink(pool, 'r6-user', { ...config, expected, state: 'right-state', code: 'code', ...input }, google(identity));
+
+  await assert.rejects(link({ expected: undefined }), (error) => error.status === 400);
+  await assert.rejects(link({ state: 'forged-state' }), (error) => error.status === 400);
+  await assert.rejects(link({ code: undefined }), (error) => error.status === 400);
+  await assert.rejects(link({ clientSecret: '' }), (error) => error.status === 503);
+  await assert.rejects(link({}, { ...good, nonce: 'replayed' }), (error) => error.status === 400);
+  await assert.rejects(link({}, { ...good, aud: 'another-app' }), (error) => error.status === 400);
+  assert.deepEqual(await link({}), { provider: 'google', linked: true });
+});
