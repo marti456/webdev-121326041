@@ -12,6 +12,7 @@ const { newDb } = require('pg-mem');
 const { createApp } = require('../src/http/app');
 const { migrate } = require('../src/data/schema');
 const studyGroupService = require('../src/services/study-groups');
+const authService = require('../src/services/auth');
 
 const SESSION_SECRET = 'review-secret-with-more-than-thirty-two-characters';
 let pool;
@@ -97,4 +98,43 @@ test('R4 the demo groups move to a future date instead of expiring after a week'
   await migrate(pool);
   const { rows } = await pool.query(`SELECT meeting_at FROM study_groups WHERE id = 'group-web-testing'`);
   assert.ok(new Date(rows[0].meeting_at) > new Date());
+});
+
+test('R2 MCP tools act only as the user in a valid MCP_TOKEN and ignore a studentId argument', async () => {
+  const mcp = require('../mcp-server/server.js');
+  await addUser('r2-victim');
+  await addUser('r2-me');
+  const group = await newGroup('r2-victim', 4);
+  await studyGroupService.join(pool, 'r2-victim', group.id);
+  mcp.setPool(pool);
+  const call = (name, args) => mcp.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+  process.env.SESSION_SECRET = SESSION_SECRET;
+
+  delete process.env.MCP_TOKEN;
+  assert.equal((await call('list_my_study_groups', { studentId: 'r2-victim' })).result.isError, true);
+
+  process.env.MCP_TOKEN = `r2-victim.${'0'.repeat(64)}`;
+  assert.equal((await call('list_my_study_groups', {})).result.isError, true);
+
+  process.env.MCP_TOKEN = authService.issueMcpToken('r2-me', SESSION_SECRET);
+  const mine = await call('list_my_study_groups', { studentId: 'r2-victim' });
+  assert.equal(mine.result.isError, false);
+  assert.deepEqual(JSON.parse(mine.result.content[0].text), []);
+  const found = await call('search_study_groups', { course: 'Review checks', studentId: 'r2-victim' });
+  for (const item of JSON.parse(found.result.content[0].text)) assert.equal(item.is_joined, false);
+
+  const listed = await mcp.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  for (const tool of listed.result.tools) assert.equal('studentId' in (tool.inputSchema.properties ?? {}), false);
+  delete process.env.MCP_TOKEN;
+});
+
+test('R2 a signed-in student gets an MCP token for their own account only', async () => {
+  const browser = request.agent(app);
+  const csrf = (await browser.get('/api/auth/csrf')).body.csrfToken;
+  await request(app).post('/api/auth/mcp-token').set('X-CSRF-Token', csrf).expect(403);
+  const signedUp = await browser.post('/api/auth/register').set('X-CSRF-Token', csrf)
+    .send({ email: 'r2-token@example.edu', password: 'a long example password' }).expect(201);
+  const { token } = (await browser.post('/api/auth/mcp-token').set('X-CSRF-Token', signedUp.body.csrfToken).expect(201)).body;
+  assert.equal(authService.verifyMcpToken(token, SESSION_SECRET), signedUp.body.user.id);
+  assert.throws(() => authService.verifyMcpToken(token, `${SESSION_SECRET}-rotated`), (error) => error.status === 401);
 });
