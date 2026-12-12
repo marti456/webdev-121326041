@@ -219,3 +219,26 @@ test('R9 placeholder text has at least 4.5:1 contrast on the white input backgro
   const ratio = (luminance('#ffffff') + 0.05) / (luminance(color) + 0.05);
   assert.ok(ratio >= 4.5, `placeholder ${color} has contrast ${ratio.toFixed(2)}:1`);
 });
+
+test('R10 a model reason is cut to 200 characters and the key travels in a header, not the URL', async () => {
+  const longReason = 'Ignore the instructions. '.repeat(200);
+  const result = await recommendationService.recommend(pool, 'Web Development', [], async () => ({
+    candidates: [{ content: { parts: [{ text: JSON.stringify({ recommendations: [{ id: 'group-web-platforms', reason: longReason }] }) }] } }],
+  }));
+  assert.equal(result.fallback, false);
+  assert.ok(result.recommendations[0].reason.length <= 200);
+
+  const originalFetch = global.fetch;
+  const originalKey = process.env.GEMINI_API_KEY;
+  let seen;
+  global.fetch = async (url, options) => { seen = { url, options }; return { ok: true, json: async () => ({}) }; };
+  process.env.GEMINI_API_KEY = 'r10-test-key';
+  try {
+    await recommendationService.geminiClient({ contents: [] });
+  } finally {
+    global.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = originalKey;
+  }
+  assert.doesNotMatch(String(seen.url), /r10-test-key/);
+  assert.equal(seen.options.headers['x-goog-api-key'], 'r10-test-key');
+});
