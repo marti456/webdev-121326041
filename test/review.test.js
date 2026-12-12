@@ -152,3 +152,30 @@ test('R13 an MCP tool never shows the database error text to the model', async (
   mcp.setPool(pool);
   delete process.env.MCP_TOKEN;
 });
+
+test('R5 after ten failed sign-ins from one address the next attempt gets 429', async () => {
+  const limitedApp = createApp({ pool, sessionStore: new session.MemoryStore(), sessionSecret: SESSION_SECRET });
+  const browser = request.agent(limitedApp);
+  let csrf = (await browser.get('/api/auth/csrf')).body.csrfToken;
+  csrf = (await browser.post('/api/auth/register').set('X-CSRF-Token', csrf)
+    .send({ email: 'r5-owner@example.edu', password: 'the right long password' }).expect(201)).body.csrfToken;
+  const attacker = request.agent(limitedApp);
+  const token = (await attacker.get('/api/auth/csrf')).body.csrfToken;
+  const login = (password) => attacker.post('/api/auth/login').set('X-CSRF-Token', token)
+    .send({ email: 'r5-owner@example.edu', password });
+
+  for (let attempt = 1; attempt <= 10; attempt += 1) await login(`guess number ${attempt}`).expect(401);
+  const blocked = await login('the right long password').expect(429);
+  assert.match(blocked.body.error, /Too many/);
+});
+
+test('R5 more than ten sign-ups from one address in the window get 429', async () => {
+  const limitedApp = createApp({ pool, sessionStore: new session.MemoryStore(), sessionSecret: SESSION_SECRET });
+  for (let count = 1; count <= 11; count += 1) {
+    const browser = request.agent(limitedApp);
+    const token = (await browser.get('/api/auth/csrf')).body.csrfToken;
+    const response = await browser.post('/api/auth/register').set('X-CSRF-Token', token)
+      .send({ email: `r5-signup-${count}@example.edu`, password: 'a long example password' });
+    assert.equal(response.status, count <= 10 ? 201 : 429);
+  }
+});
