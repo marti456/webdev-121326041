@@ -13,6 +13,9 @@ const { createApp } = require('../src/http/app');
 const { migrate } = require('../src/data/schema');
 const studyGroupService = require('../src/services/study-groups');
 const authService = require('../src/services/auth');
+const recommendationService = require('../src/services/recommendations');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 
 const SESSION_SECRET = 'review-secret-with-more-than-thirty-two-characters';
 let pool;
@@ -178,4 +181,12 @@ test('R5 more than ten sign-ups from one address in the window get 429', async (
       .send({ email: `r5-signup-${count}@example.edu`, password: 'a long example password' });
     assert.equal(response.status, count <= 10 ? 201 : 429);
   }
+});
+
+test('R8 a sign-in for an unknown email still runs one password check, so timing reveals nothing', async () => {
+  let checks = 0;
+  const countingVerify = async () => { checks += 1; return false; };
+  await assert.rejects(authService.signIn(pool, { email: 'nobody-r8@example.edu', password: 'whatever it is' }, countingVerify),
+    (error) => error.status === 401);
+  assert.equal(checks, 1);
 });
