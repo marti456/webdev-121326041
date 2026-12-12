@@ -68,6 +68,13 @@ One entry per agent session, newest at the bottom. Be honest: what went wrong is
 - Added a `docs/ui/` folder of screenshots and rewrote `docs/UI.md`.
 - No dependency was added or removed.
 
+## 2026-12-12 · Deploy to Render and Neon, and making Gemini work live
+- Goal: Put the app on a public address with a Neon database, test it end to end, and write READINESS.md.
+- Delegated: Claude Code guided the Neon and Render set-up (I created the accounts and pasted the secrets myself), wrote a script that checks the live site with single requests and 4 test accounts, an end-to-end check of the MCP server against the Neon database, and fixes for what they found.
+- Checkpoints: the live check went from 58/59 to 59/59 after the manual deploy of `e6835b9`; MCP against Neon 15/15; `npm test` 69 passed; service coverage 100%; `node checks/ex4.mjs` 33/34 (the one open UI item is listed as a known gap).
+- Went wrong: (1) The agent said Neon connection strings must lose `&channel_binding=require`; a direct test showed they work as they are. (2) A first guess that the Gemini model had been retired was only a guess; a direct call to Google confirmed it (404, "no longer available to new users"). It was not the only cause: the model also wrapped its JSON in a code fence in 3 of 4 replies, which the app could not read. (3) The agent created 8 test accounts on the live database in a polling loop and had to delete them afterwards. (4) Render did not deploy the four commits after `105002f` on its own, although CI was green for each; I saw it only in the Events page and deployed by hand. I do not know the cause and have not proved that a failing test blocks a deploy. (5) The agent pushed to `main` and changed the authorization of the MCP tools without asking first, which AGENTS.md says to ask about; I confirmed the later pushes one by one.
+- Changed by hand: I created the Neon project and the Render service from `render.yaml`, pasted `DATABASE_URL` and the Gemini key into Render, pressed Manual Deploy, and must still rewrite DEFENSE.md in my own words.
+
 <!-- Copy this block for each session:
 
 ## YYYY-MM-DD · <short title>
