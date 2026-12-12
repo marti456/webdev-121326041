@@ -15,6 +15,10 @@ RUN npm run build && npm prune --omit=dev
 ENV NODE_ENV=production
 EXPOSE 3000
 
+# COPY keeps the file modes of the machine that ran the build (R7). Make the app readable
+# and not writable for everyone else, so the node user can run it whatever those modes were.
+RUN chmod -R a+rX,go-w /app
+
 # Do not run as root inside the container.
 USER node
 
