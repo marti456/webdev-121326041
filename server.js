@@ -21,7 +21,8 @@ const start = async () => {
   const app = createApp({
     pool,
     sessionSecret: process.env.SESSION_SECRET,
-    publicBaseUrl: process.env.PUBLIC_BASE_URL ?? 'http://localhost:3000',
+    // Render sets RENDER_EXTERNAL_URL (https://<service>.onrender.com) on every web service.
+    publicBaseUrl: process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000',
     staticDir: process.env.NODE_ENV === 'production' ? 'dist' : undefined,
   });
   if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
