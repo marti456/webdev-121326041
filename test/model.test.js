@@ -77,3 +77,20 @@ test('AC-10 a reply wrapped in a markdown code fence is still read, and still ch
   const invented = '```json\n{"recommendations":[{"id":"no-such-group","reason":"made up"}]}\n```';
   assert.equal((await recommendationService.recommend(pool, 'Web Development', ['forms'], fakeReply(invented))).fallback, true);
 });
+
+test('AC-11 the fallback says why in a short code, never the key or the prompt', async () => {
+  const why = async (error) => (await recommendationService.recommend(pool, 'Web Development', ['forms'], async () => { throw error; })).fallbackReason;
+  const timeout = Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+
+  assert.equal(await why(new Error('GEMINI_API_KEY is not configured')), 'not_configured');
+  assert.equal(await why(timeout), 'timeout');
+  assert.equal(await why(new Error('Gemini returned 404')), 'provider_404');
+  assert.equal(await why(new Error('Gemini returned 429')), 'provider_429');
+  assert.equal(await why(new Error('anything else, even with key AIzaSECRET')), 'invalid_output');
+
+  const wrongIds = await recommendationService.recommend(pool, 'Web Development', ['forms'], fakeReply('{"recommendations":[{"id":"x","reason":"y"}]}'));
+  assert.equal(wrongIds.fallbackReason, 'invalid_output');
+  const good = await recommendationService.recommend(pool, 'Web Development', ['forms'], fakeReply(GOOD));
+  assert.equal(good.fallback, false);
+  assert.equal(good.fallbackReason, undefined);
+});
